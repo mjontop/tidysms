@@ -67,6 +67,9 @@ interface SmsDao {
     @Query("SELECT telephonyId FROM messages WHERE telephonyId IS NOT NULL")
     suspend fun getAllImportedTelephonyIds(): List<Long>
 
+    @Query("SELECT MAX(date) FROM messages WHERE telephonyId IS NOT NULL")
+    suspend fun getLatestImportedDate(): Long?
+
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun getMessageCount(): Int
 }

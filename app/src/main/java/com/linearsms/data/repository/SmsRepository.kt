@@ -28,11 +28,11 @@ class SmsRepository(private val context: Context) {
     fun getConversationsByCategory(category: SmsCategory): Flow<List<ConversationSummary>> {
         return smsDao.getActiveConversationsByCategory(category).map { entities ->
             entities.map { entity ->
-                val contactName = entity.contactName ?: ContactHelper.getContactName(context, entity.address)
+                val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
                 ConversationSummary(
                     threadId = entity.threadId,
                     senderAddress = entity.address,
-                    senderDisplayName = contactName ?: entity.address,
+                    senderDisplayName = contactName,
                     snippet = entity.body,
                     timestamp = entity.date,
                     unreadCount = if (entity.isRead) 0 else 1,
@@ -48,11 +48,11 @@ class SmsRepository(private val context: Context) {
     fun getArchivedConversations(): Flow<List<ConversationSummary>> {
         return smsDao.getArchivedConversations().map { entities ->
             entities.map { entity ->
-                val contactName = entity.contactName ?: ContactHelper.getContactName(context, entity.address)
+                val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
                 ConversationSummary(
                     threadId = entity.threadId,
                     senderAddress = entity.address,
-                    senderDisplayName = contactName ?: entity.address,
+                    senderDisplayName = contactName,
                     snippet = entity.body,
                     timestamp = entity.date,
                     unreadCount = if (entity.isRead) 0 else 1,

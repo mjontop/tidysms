@@ -1,18 +1,20 @@
 package com.linearsms.ui.home
 
-import android.app.role.RoleManager
-import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,10 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Divider
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,11 +42,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +61,6 @@ import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianBorderSubtle
 import com.linearsms.ui.theme.ObsidianCard
-import com.linearsms.ui.theme.ObsidianSurface
 import com.linearsms.ui.theme.PureBlack
 import com.linearsms.ui.theme.TextPrimary
 import com.linearsms.ui.theme.TextSecondary
@@ -69,22 +72,24 @@ fun HomeScreen(
     isDefaultSmsApp: Boolean,
     onRequestDefaultSms: () -> Unit,
     onNavigateToConversation: (Long, String) -> Unit,
-    onNavigateToFilterRules: () -> Unit,
     onNavigateToArchive: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onNavigateToNewMessage: () -> Unit,
     viewModel: HomeViewModel = viewModel()
 ) {
     val searchQuery by viewModel.searchQuery.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
     val personalList by viewModel.personalConversations.collectAsState()
     val businessList by viewModel.businessConversations.collectAsState()
 
-    val tabs = listOf("Personal", "Business / All")
+    var isSearchActive by remember { mutableStateOf(false) }
+
+    val tabs = remember { listOf("Personal", "Business") }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = PureBlack,
+        contentWindowInsets = WindowInsets.safeDrawing,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToNewMessage,
@@ -107,62 +112,93 @@ fun HomeScreen(
                 .padding(paddingValues)
         ) {
             // Minimalist Header Bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "LinearSMS",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    modifier = Modifier.weight(1f)
-                )
-
-                // Sync button
-                IconButton(
-                    onClick = { viewModel.syncFromTelephony() },
-                    modifier = Modifier.size(32.dp)
+            if (!isSearchActive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Sync",
-                        tint = if (isSyncing) LinearAccent else TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                    Text(
+                        text = "LinearSMS",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                        modifier = Modifier.weight(1f)
                     )
+
+                    // 1. Search Icon Button
+                    IconButton(
+                        onClick = { isSearchActive = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    // 2. Archive Icon Button
+                    IconButton(
+                        onClick = onNavigateToArchive,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Archive,
+                            contentDescription = "Archive",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    // 3. Settings Icon Button
+                    IconButton(
+                        onClick = onNavigateToSettings,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Filter Rules button
-                IconButton(
-                    onClick = onNavigateToFilterRules,
-                    modifier = Modifier.size(32.dp)
+            } else {
+                // Expanded Search Bar in Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.FilterList,
-                        contentDescription = "Rules",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                    LinearSearchBar(
+                        query = searchQuery,
+                        onQueryChange = viewModel::onSearchQueryChanged,
+                        modifier = Modifier.weight(1f)
                     )
-                }
 
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Archive button
-                IconButton(
-                    onClick = onNavigateToArchive,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Archive,
-                        contentDescription = "Archive",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = {
+                            isSearchActive = false
+                            viewModel.onSearchQueryChanged("")
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Search",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -172,19 +208,10 @@ fun HomeScreen(
                     onSetDefaultClick = onRequestDefaultSms,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // Search Bar
-            LinearSearchBar(
-                query = searchQuery,
-                onQueryChange = viewModel::onSearchQueryChanged,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 2-Tab Automated Segregation
+            // 2-Tab Automated Segregation ("Personal" & "Business")
             TabRow(
                 selectedTabIndex = pagerState.currentPage,
                 containerColor = PureBlack,
@@ -241,9 +268,10 @@ fun HomeScreen(
                 }
             }
 
-            // Pager for Tabs
+            // Ultra-smooth HorizontalPager for swipe gestures
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = true,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val conversations = if (page == 0) personalList else businessList

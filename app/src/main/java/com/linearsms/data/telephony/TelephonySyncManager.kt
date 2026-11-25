@@ -17,7 +17,7 @@ class TelephonySyncManager(private val context: Context) {
     private val filterRuleDao = db.filterRuleDao()
 
     suspend fun syncFromTelephony(): Int = withContext(Dispatchers.IO) {
-        val existingIds = smsDao.getAllImportedTelephonyIds().toHashSet()
+        val latestImportedDate = smsDao.getLatestImportedDate()
         val activeRules = filterRuleDao.getActiveRules()
 
         val contentResolver = context.contentResolver
@@ -32,14 +32,32 @@ class TelephonySyncManager(private val context: Context) {
             Telephony.Sms.TYPE
         )
 
+        val selection = if (latestImportedDate != null && latestImportedDate > 0) {
+            "${Telephony.Sms.DATE} > ?"
+        } else {
+            null
+        }
+
+        val selectionArgs = if (latestImportedDate != null && latestImportedDate > 0) {
+            arrayOf(latestImportedDate.toString())
+        } else {
+            null
+        }
+
+        val existingIds = if (selection == null) {
+            smsDao.getAllImportedTelephonyIds().toHashSet()
+        } else {
+            emptySet()
+        }
+
         val newEntities = mutableListOf<SmsMessageEntity>()
 
         runCatching {
             contentResolver.query(
                 uri,
                 projection,
-                null,
-                null,
+                selection,
+                selectionArgs,
                 "${Telephony.Sms.DATE} DESC"
             )?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
@@ -85,8 +103,7 @@ class TelephonySyncManager(private val context: Context) {
 
                     newEntities.add(entity)
 
-                    // Batch insert every 200 items to keep memory clean
-                    if (newEntities.size >= 200) {
+                    if (newEntities.size >= 100) {
                         smsDao.insertMessages(newEntities)
                         newEntities.clear()
                     }

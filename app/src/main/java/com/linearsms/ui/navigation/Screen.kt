@@ -8,4 +8,5 @@ sealed class Screen(val route: String) {
     data object FilterRules : Screen("filter_rules")
     data object Archive : Screen("archive")
     data object NewMessage : Screen("new_message")
+    data object Settings : Screen("settings")
 }

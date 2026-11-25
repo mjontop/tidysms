@@ -15,6 +15,7 @@ import com.linearsms.ui.conversation.ConversationScreen
 import com.linearsms.ui.conversation.ConversationViewModel
 import com.linearsms.ui.filter.FilterRulesScreen
 import com.linearsms.ui.home.HomeScreen
+import com.linearsms.ui.settings.SettingsScreen
 
 @Composable
 fun LinearSmsNavGraph(
@@ -37,11 +38,11 @@ fun LinearSmsNavGraph(
                 onNavigateToConversation = { threadId, address ->
                     navController.navigate(Screen.Conversation.createRoute(threadId, address))
                 },
-                onNavigateToFilterRules = {
-                    navController.navigate(Screen.FilterRules.route)
-                },
                 onNavigateToArchive = {
                     navController.navigate(Screen.Archive.route)
+                },
+                onNavigateToSettings = {
+                    navController.navigate(Screen.Settings.route)
                 },
                 onNavigateToNewMessage = {
                     navController.navigate(Screen.NewMessage.route)
@@ -89,6 +90,17 @@ fun LinearSmsNavGraph(
                 onNavigateToConversation = { threadId, address ->
                     navController.navigate(Screen.Conversation.createRoute(threadId, address))
                 }
+            )
+        }
+
+        composable(Screen.Settings.route) {
+            SettingsScreen(
+                isDefaultSmsApp = isDefaultSmsApp,
+                onRequestDefaultSms = onRequestDefaultSms,
+                onNavigateToFilterRules = {
+                    navController.navigate(Screen.FilterRules.route)
+                },
+                onBackClick = { navController.popBackStack() }
             )
         }
 
