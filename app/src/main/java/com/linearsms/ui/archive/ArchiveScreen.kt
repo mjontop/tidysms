@@ -96,7 +96,7 @@ fun ArchiveScreen(
             ) {
                 itemsIndexed(
                     items = archivedList,
-                    key = { _, item -> item.threadId }
+                    key = { index, item -> "${item.senderAddress}_$index" }
                 ) { index, item ->
                     ConversationItem(
                         conversation = item,

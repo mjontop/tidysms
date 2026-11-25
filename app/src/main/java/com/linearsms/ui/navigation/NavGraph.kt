@@ -1,6 +1,7 @@
 package com.linearsms.ui.navigation
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,7 +59,8 @@ fun LinearSmsNavGraph(
             )
         ) { backStackEntry ->
             val threadId = backStackEntry.arguments?.getLong("threadId") ?: 0L
-            val address = backStackEntry.arguments?.getString("address") ?: ""
+            val rawAddress = backStackEntry.arguments?.getString("address") ?: ""
+            val address = Uri.decode(rawAddress)
 
             val conversationViewModel: ConversationViewModel = viewModel(
                 key = "Conversation_${threadId}_$address",

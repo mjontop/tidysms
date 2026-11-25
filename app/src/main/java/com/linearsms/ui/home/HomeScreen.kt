@@ -331,7 +331,7 @@ private fun ConversationListPage(
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             itemsIndexed(
                 items = conversations,
-                key = { _, item -> item.threadId }
+                key = { index, item -> "${item.senderAddress}_$index" }
             ) { index, conversation ->
                 ConversationItem(
                     conversation = conversation,
