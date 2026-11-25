@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.ui.components.DeliveryStatusTicks
+import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.components.formatTimestamp
 import com.linearsms.ui.theme.DangerRed
 import com.linearsms.ui.theme.LinearAccent
@@ -89,6 +90,8 @@ fun ConversationScreen(
     val messages by viewModel.messages.collectAsState()
     val inputText by viewModel.inputText.collectAsState()
     val isSending by viewModel.isSending.collectAsState()
+    val availableSims by viewModel.availableSims.collectAsState()
+    val selectedSim by viewModel.selectedSim.collectAsState()
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
 
@@ -217,6 +220,14 @@ fun ConversationScreen(
                                 "Text message (SMS)",
                                 color = TextTertiary,
                                 fontSize = 13.sp
+                            )
+                        },
+                        trailingIcon = {
+                            SimSelectorChip(
+                                selectedSim = selectedSim,
+                                availableSims = availableSims,
+                                onSimSelected = viewModel::onSimSelected,
+                                modifier = Modifier.padding(end = 4.dp)
                             )
                         },
                         colors = TextFieldDefaults.colors(

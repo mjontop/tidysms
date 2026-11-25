@@ -23,24 +23,30 @@ class SmsSender(private val context: Context) {
     private val smsDao = db.smsDao()
 
     @Suppress("DEPRECATION")
-    private fun getSmsManager(): SmsManager {
+    private fun getSmsManager(subscriptionId: Int?): SmsManager {
+        val targetSubId = if (subscriptionId != null && subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            subscriptionId
+        } else {
+            runCatching {
+                SubscriptionManager.getDefaultSmsSubscriptionId()
+            }.getOrDefault(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        }
+
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val subId = SubscriptionManager.getDefaultSmsSubscriptionId()
-                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                    context.getSystemService(SmsManager::class.java).createForSubscriptionId(subId)
-                } else {
-                    context.getSystemService(SmsManager::class.java)
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                val subId = SmsManager.getDefaultSmsSubscriptionId()
-                if (subId != SmsManager.getDefaultSmsSubscriptionId()) {
-                    SmsManager.getSmsManagerForSubscriptionId(subId)
+            if (targetSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    context.getSystemService(SmsManager::class.java).createForSubscriptionId(targetSubId)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                    SmsManager.getSmsManagerForSubscriptionId(targetSubId)
                 } else {
                     SmsManager.getDefault()
                 }
             } else {
-                SmsManager.getDefault()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    context.getSystemService(SmsManager::class.java)
+                } else {
+                    SmsManager.getDefault()
+                }
             }
         }.getOrElse {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -51,7 +57,11 @@ class SmsSender(private val context: Context) {
         }
     }
 
-    suspend fun sendSms(destinationAddress: String, text: String): Result<Long> = withContext(Dispatchers.IO) {
+    suspend fun sendSms(
+        destinationAddress: String,
+        text: String,
+        subscriptionId: Int? = null
+    ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanedAddress = destinationAddress.trim().replace(Regex("[^0-9+]"), "")
             if (cleanedAddress.isBlank()) {
@@ -123,8 +133,8 @@ class SmsSender(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
 
-            // 4. Dispatch through cellular modem via SmsManager
-            val smsManager = getSmsManager()
+            // 4. Dispatch through cellular modem via target SIM SmsManager
+            val smsManager = getSmsManager(subscriptionId)
             val parts = smsManager.divideMessage(text)
 
             if (parts.size > 1) {
@@ -139,7 +149,7 @@ class SmsSender(private val context: Context) {
                 smsManager.sendTextMessage(cleanedAddress, null, text, sentPendingIntent, deliveryPendingIntent)
             }
 
-            Log.i("LinearSMS", "Dispatched SMS to $cleanedAddress (messageId=$messageId, parts=${parts.size})")
+            Log.i("LinearSMS", "Dispatched SMS to $cleanedAddress via subId=$subscriptionId (messageId=$messageId, parts=${parts.size})")
             messageId
         }
     }

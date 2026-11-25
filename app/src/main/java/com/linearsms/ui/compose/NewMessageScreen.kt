@@ -2,19 +2,18 @@ package com.linearsms.ui.compose
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianCard
@@ -60,6 +60,8 @@ fun NewMessageScreen(
     val recipient by viewModel.recipient.collectAsState()
     val message by viewModel.message.collectAsState()
     val isSending by viewModel.isSending.collectAsState()
+    val availableSims by viewModel.availableSims.collectAsState()
+    val selectedSim by viewModel.selectedSim.collectAsState()
 
     Scaffold(
         containerColor = PureBlack,
@@ -148,11 +150,17 @@ fun NewMessageScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Send Button
+            // Bottom action row: SIM selector + Send button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                SimSelectorChip(
+                    selectedSim = selectedSim,
+                    availableSims = availableSims,
+                    onSimSelected = viewModel::onSimSelected
+                )
+
                 Spacer(modifier = Modifier.weight(1f))
 
                 IconButton(

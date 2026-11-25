@@ -10,6 +10,8 @@ import com.linearsms.data.model.ConversationSummary
 import com.linearsms.data.model.SmsCategory
 import com.linearsms.data.otp.OtpExtractor
 import com.linearsms.data.telephony.ContactHelper
+import com.linearsms.data.telephony.SimCardInfo
+import com.linearsms.data.telephony.SimManager
 import com.linearsms.data.telephony.SmsSender
 import com.linearsms.data.telephony.TelephonySyncManager
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,7 @@ class SmsRepository(private val context: Context) {
     private val filterRuleDao = db.filterRuleDao()
     private val syncManager = TelephonySyncManager(context)
     private val smsSender = SmsSender(context)
+    private val simManager = SimManager(context)
 
     suspend fun syncMessages() = syncManager.syncFromTelephony()
 
@@ -83,9 +86,16 @@ class SmsRepository(private val context: Context) {
         smsDao.deleteThread(threadId)
     }
 
-    suspend fun sendMessage(address: String, body: String): Result<Long> {
-        return smsSender.sendSms(address, body)
+    suspend fun sendMessage(address: String, body: String, subscriptionId: Int? = null): Result<Long> {
+        return smsSender.sendSms(address, body, subscriptionId)
     }
+
+    // SIM management
+    fun getAvailableSims(): List<SimCardInfo> = simManager.getAvailableSims()
+    fun getPreferredSimForAddress(address: String): Int? = simManager.getPreferredSimForAddress(address)
+    fun setPreferredSimForAddress(address: String, subscriptionId: Int) = simManager.setPreferredSimForAddress(address, subscriptionId)
+    fun getGlobalDefaultSimSubId(): Int? = simManager.getGlobalDefaultSimSubId()
+    fun setGlobalDefaultSimSubId(subId: Int?) = simManager.setGlobalDefaultSimSubId(subId)
 
     // Rules
     fun getAllFilterRules(): Flow<List<FilterRuleEntity>> = filterRuleDao.getAllRules()

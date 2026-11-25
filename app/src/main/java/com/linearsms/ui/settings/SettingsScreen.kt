@@ -44,12 +44,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.repository.SmsRepository
+import com.linearsms.ui.components.GlobalSimSelectionDialog
 import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianCard
@@ -72,6 +74,11 @@ fun SettingsScreen(
     val repository = remember { SmsRepository(context) }
     val coroutineScope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
+
+    val availableSims = remember { repository.getAvailableSims() }
+    var globalDefaultSubId by remember { mutableStateOf(repository.getGlobalDefaultSimSubId()) }
+    var showGlobalSimDialog by remember { mutableStateOf(false) }
+    val currentDefaultSim = availableSims.find { it.subscriptionId == globalDefaultSubId }
 
     Scaffold(
         containerColor = PureBlack,
@@ -125,6 +132,48 @@ fun SettingsScreen(
                 onClick = onNavigateToFilterRules
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 2. Default SIM Card for SMS
+            SettingsItemCard(
+                icon = Icons.Default.PhoneAndroid,
+                title = "Default SIM for SMS",
+                subtitle = if (availableSims.size > 1) {
+                    if (currentDefaultSim != null) {
+                        "SIM ${currentDefaultSim.displayNumber} (${currentDefaultSim.displayName})"
+                    } else {
+                        "System Default (Device settings)"
+                    }
+                } else {
+                    "SIM 1 (${availableSims.firstOrNull()?.displayName ?: "Default"})"
+                },
+                onClick = {
+                    if (availableSims.size > 1) {
+                        showGlobalSimDialog = true
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Only 1 active SIM detected (${availableSims.firstOrNull()?.displayName ?: "SIM 1"})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+
+            if (showGlobalSimDialog && availableSims.size > 1) {
+                GlobalSimSelectionDialog(
+                    currentSelectedSubId = globalDefaultSubId,
+                    availableSims = availableSims,
+                    onDismiss = { showGlobalSimDialog = false },
+                    onSimSelected = { chosenSubId ->
+                        repository.setGlobalDefaultSimSubId(chosenSubId)
+                        globalDefaultSubId = repository.getGlobalDefaultSimSubId()
+                        showGlobalSimDialog = false
+                        Toast.makeText(context, "Default SIM updated", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
@@ -136,7 +185,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 2. Default SMS App Status
+            // 3. Default SMS App Status
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,7 +240,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Manual Sync SMS History
+            // 4. Manual Sync SMS History
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -253,7 +302,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 4. About Info
+            // 5. About Info
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -301,7 +350,8 @@ private fun SettingsItemCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ObsidianCard, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(ObsidianCard)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(14.dp)

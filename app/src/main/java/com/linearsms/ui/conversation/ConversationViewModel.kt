@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.repository.SmsRepository
+import com.linearsms.data.telephony.SimCardInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ConversationViewModel(
     application: Application,
@@ -30,8 +33,39 @@ class ConversationViewModel(
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
+    private val _availableSims = MutableStateFlow<List<SimCardInfo>>(emptyList())
+    val availableSims: StateFlow<List<SimCardInfo>> = _availableSims.asStateFlow()
+
+    private val _selectedSim = MutableStateFlow<SimCardInfo?>(null)
+    val selectedSim: StateFlow<SimCardInfo?> = _selectedSim.asStateFlow()
+
     init {
         markAsRead()
+        loadSimInfo()
+    }
+
+    private fun loadSimInfo() {
+        viewModelScope.launch {
+            val sims = withContext(Dispatchers.IO) {
+                repository.getAvailableSims()
+            }
+            _availableSims.value = sims
+
+            val preferredSubId = withContext(Dispatchers.IO) {
+                repository.getPreferredSimForAddress(address)
+            }
+            val active = sims.find { it.subscriptionId == preferredSubId } ?: sims.firstOrNull()
+            _selectedSim.value = active
+        }
+    }
+
+    fun onSimSelected(sim: SimCardInfo, remember: Boolean) {
+        _selectedSim.value = sim
+        if (remember) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.setPreferredSimForAddress(address, sim.subscriptionId)
+            }
+        }
     }
 
     fun onInputTextChanged(text: String) {
@@ -48,9 +82,10 @@ class ConversationViewModel(
         val text = _inputText.value.trim()
         if (text.isEmpty() || _isSending.value) return
 
+        val subId = _selectedSim.value?.subscriptionId
         viewModelScope.launch {
             _isSending.value = true
-            repository.sendMessage(address, text)
+            repository.sendMessage(address, text, subId)
             _inputText.value = ""
             _isSending.value = false
         }
