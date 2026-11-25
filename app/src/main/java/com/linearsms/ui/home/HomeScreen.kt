@@ -174,9 +174,8 @@ fun HomeScreen(
                     }
                 }
             } else {
-                // Expanded Search Bar in Header
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // Expanded Search Bar filling the full header width with inside cross icon & autofocus
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -184,23 +183,12 @@ fun HomeScreen(
                     LinearSearchBar(
                         query = searchQuery,
                         onQueryChange = viewModel::onSearchQueryChanged,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    IconButton(
-                        onClick = {
+                        onClose = {
                             isSearchActive = false
                             viewModel.onSearchQueryChanged("")
                         },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Search",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                        autoFocus = true
+                    )
                 }
             }
 
