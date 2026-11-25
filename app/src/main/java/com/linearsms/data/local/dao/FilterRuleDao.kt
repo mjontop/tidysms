@@ -15,11 +15,17 @@ interface FilterRuleDao {
     @Query("SELECT * FROM filter_rules ORDER BY createdAt DESC")
     fun getAllRules(): Flow<List<FilterRuleEntity>>
 
+    @Query("SELECT * FROM filter_rules ORDER BY createdAt DESC")
+    suspend fun getAllRulesList(): List<FilterRuleEntity>
+
     @Query("SELECT * FROM filter_rules WHERE isEnabled = 1")
     suspend fun getActiveRules(): List<FilterRuleEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRule(rule: FilterRuleEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRules(rules: List<FilterRuleEntity>): List<Long>
 
     @Update
     suspend fun updateRule(rule: FilterRuleEntity)

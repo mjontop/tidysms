@@ -4,9 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -34,6 +38,12 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,22 +52,27 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -65,6 +80,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -86,6 +102,7 @@ import com.linearsms.ui.theme.PureBlack
 import com.linearsms.ui.theme.TextPrimary
 import com.linearsms.ui.theme.TextSecondary
 import com.linearsms.ui.theme.TextTertiary
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,13 +112,44 @@ fun ConversationScreen(
     onBackClick: () -> Unit,
     viewModel: ConversationViewModel
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val messages by viewModel.messages.collectAsState()
     val inputText by viewModel.inputText.collectAsState()
     val isSending by viewModel.isSending.collectAsState()
     val availableSims by viewModel.availableSims.collectAsState()
     val selectedSim by viewModel.selectedSim.collectAsState()
+    val isSenderSilenced by viewModel.isSenderSilenced.collectAsState()
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
+
+    // Text selection toolbar states
+    var selectionRect by remember { mutableStateOf<Rect?>(null) }
+    var onCopyAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var onSelectAllAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val customToolbar = remember {
+        LinearTextToolbar(
+            onMenuShown = { rect, onCopy, onSelectAll ->
+                selectionRect = rect
+                onCopyAction = onCopy
+                onSelectAllAction = onSelectAll
+            },
+            onMenuHidden = {
+                selectionRect = null
+                onCopyAction = null
+                onSelectAllAction = null
+            }
+        )
+    }
+
+    // Silence Phrase Dialog states
+    var showSilenceDialog by remember { mutableStateOf(false) }
+    var silencePhraseText by remember { mutableStateOf("") }
+    var defaultRuleNameForDialog by remember { mutableStateOf("") }
+
+    // Message context options sheet
+    var selectedMessageForOptions by remember { mutableStateOf<SmsMessageEntity?>(null) }
 
     // Auto-scroll to bottom on new message
     LaunchedEffect(messages.size) {
@@ -110,191 +158,379 @@ fun ConversationScreen(
         }
     }
 
-    Scaffold(
-        containerColor = PureBlack,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Column {
-                            val contactName = messages.firstOrNull()?.contactName
-                            Text(
-                                text = contactName ?: address,
-                                color = TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (contactName != null) {
-                                Text(
-                                    text = address,
-                                    color = TextTertiary,
-                                    fontSize = 11.sp
-                                )
+    CompositionLocalProvider(LocalTextToolbar provides customToolbar) {
+        Scaffold(
+            containerColor = PureBlack,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                val contactName = messages.firstOrNull()?.contactName
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = contactName ?: address,
+                                        color = TextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (isSenderSilenced) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.NotificationsOff,
+                                            contentDescription = "Sender Silenced",
+                                            tint = LinearAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                if (contactName != null) {
+                                    Text(
+                                        text = address,
+                                        color = TextTertiary,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = TextPrimary
-                            )
-                        }
-                    },
-                    actions = {
-                        // Three dots menu button
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onBackClick) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More options",
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
                                     tint = TextPrimary
                                 )
                             }
+                        },
+                        actions = {
+                            // Three dots menu button
+                            Box {
+                                IconButton(onClick = { showMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More options",
+                                        tint = TextPrimary
+                                    )
+                                }
 
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false },
-                                modifier = Modifier
-                                    .background(ObsidianCard)
-                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Archive", color = TextPrimary, fontSize = 14.sp) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Archive,
-                                            contentDescription = null,
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        viewModel.archiveThread()
-                                        onBackClick()
-                                    }
-                                )
+                                DropdownMenu(
+                                    expanded = showMenu,
+                                    onDismissRequest = { showMenu = false },
+                                    modifier = Modifier
+                                        .background(ObsidianCard)
+                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                ) {
+                                    // Silence this sender
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (isSenderSilenced) "Unsilence this sender" else "Silence this sender",
+                                                color = TextPrimary,
+                                                fontSize = 14.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isSenderSilenced) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                                                contentDescription = null,
+                                                tint = LinearAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            viewModel.toggleSilenceSender { silenced ->
+                                                Toast.makeText(
+                                                    context,
+                                                    if (silenced) "Sender $address added to silent rules" else "Sender $address unsilenced",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    )
 
-                                DropdownMenuItem(
-                                    text = { Text("Delete conversation", color = DangerRed, fontSize = 14.sp) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = null,
-                                            tint = DangerRed,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        viewModel.deleteThread()
-                                        onBackClick()
-                                    }
-                                )
+                                    DropdownMenuItem(
+                                        text = { Text("Archive", color = TextPrimary, fontSize = 14.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Archive,
+                                                contentDescription = null,
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            viewModel.archiveThread()
+                                            onBackClick()
+                                        }
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = { Text("Delete conversation", color = DangerRed, fontSize = 14.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = DangerRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            viewModel.deleteThread()
+                                            onBackClick()
+                                        }
+                                    )
+                                }
                             }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = PureBlack,
-                        titleContentColor = TextPrimary
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = PureBlack,
+                            titleContentColor = TextPrimary
+                        )
                     )
-                )
-                HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
-            }
-        },
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
-                HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                    HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
+                }
+            },
+            bottomBar = {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ObsidianSurface)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .navigationBarsPadding()
+                        .imePadding()
                 ) {
-                    TextField(
-                        value = inputText,
-                        onValueChange = viewModel::onInputTextChanged,
-                        placeholder = {
-                            Text(
-                                "Text message (SMS)",
-                                color = TextTertiary,
-                                fontSize = 13.sp
-                            )
-                        },
-                        trailingIcon = {
-                            SimSelectorChip(
-                                selectedSim = selectedSim,
-                                availableSims = availableSims,
-                                onSimSelected = viewModel::onSimSelected,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
-                        },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = PureBlack,
-                            unfocusedContainerColor = PureBlack,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            cursorColor = LinearAccent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        ),
-                        shape = RoundedCornerShape(8.dp),
+                    HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .weight(1f)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(
-                        onClick = viewModel::sendMessage,
-                        enabled = inputText.isNotBlank() && !isSending,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(if (inputText.isNotBlank()) LinearAccent else ObsidianCard)
+                            .fillMaxWidth()
+                            .background(ObsidianSurface)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        if (isSending) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = PureBlack,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send",
-                                tint = if (inputText.isNotBlank()) PureBlack else TextTertiary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        TextField(
+                            value = inputText,
+                            onValueChange = viewModel::onInputTextChanged,
+                            placeholder = {
+                                Text(
+                                    "Text message (SMS)",
+                                    color = TextTertiary,
+                                    fontSize = 13.sp
+                                )
+                            },
+                            trailingIcon = {
+                                SimSelectorChip(
+                                    selectedSim = selectedSim,
+                                    availableSims = availableSims,
+                                    onSimSelected = viewModel::onSimSelected,
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                            },
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = PureBlack,
+                                unfocusedContainerColor = PureBlack,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                cursorColor = LinearAccent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        IconButton(
+                            onClick = viewModel::sendMessage,
+                            enabled = inputText.isNotBlank() && !isSending,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(if (inputText.isNotBlank()) LinearAccent else ObsidianCard)
+                        ) {
+                            if (isSending) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = PureBlack,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = if (inputText.isNotBlank()) PureBlack else TextTertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            itemsIndexed(
-                items = messages,
-                key = { index, message -> "${message.id}_$index" }
-            ) { _, message ->
-                MessageBubble(message = message)
-                Spacer(modifier = Modifier.height(6.dp))
+        ) { paddingValues ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    itemsIndexed(
+                        items = messages,
+                        key = { index, message -> "${message.id}_$index" }
+                    ) { _, message ->
+                        MessageBubble(
+                            message = message,
+                            onMessageLongClick = { msg ->
+                                selectedMessageForOptions = msg
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                }
+
+                // Floating text selection toolbar when user selects text inside message
+                if (selectionRect != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .align(Alignment.TopCenter),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = ObsidianCard,
+                            border = BorderStroke(1.dp, LinearAccent),
+                            shadowElevation = 8.dp
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        onCopyAction?.invoke()
+                                        customToolbar.hide()
+                                        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Copy", color = TextPrimary, fontSize = 12.sp)
+                                }
+
+                                TextButton(
+                                    onClick = {
+                                        onSelectAllAction?.invoke()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SelectAll,
+                                        contentDescription = null,
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Select All", color = TextPrimary, fontSize = 12.sp)
+                                }
+
+                                TextButton(
+                                    onClick = {
+                                        onCopyAction?.invoke()
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clip = clipboard.primaryClip
+                                        val selectedText = if (clip != null && clip.itemCount > 0) {
+                                            clip.getItemAt(0).text?.toString() ?: ""
+                                        } else ""
+                                        customToolbar.hide()
+                                        if (selectedText.isNotBlank()) {
+                                            silencePhraseText = selectedText
+                                            coroutineScope.launch {
+                                                defaultRuleNameForDialog = viewModel.getNextRuleName()
+                                                showSilenceDialog = true
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsOff,
+                                        contentDescription = null,
+                                        tint = LinearAccent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Silence Phrase", color = LinearAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Silence Phrase Dialog
+            if (showSilenceDialog) {
+                QuickSilencePhraseDialog(
+                    initialPhrase = silencePhraseText,
+                    initialRuleName = defaultRuleNameForDialog,
+                    onDismiss = { showSilenceDialog = false },
+                    onSave = { ruleName, phrase ->
+                        viewModel.addSilentPhrase(phrase, ruleName) {
+                            Toast.makeText(
+                                context,
+                                "Silent rule added for: \"$phrase\"",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        showSilenceDialog = false
+                    }
+                )
+            }
+
+            // Message long-press options dialog
+            if (selectedMessageForOptions != null) {
+                val targetMsg = selectedMessageForOptions!!
+                MessageOptionsDialog(
+                    message = targetMsg,
+                    senderAddress = address,
+                    onDismiss = { selectedMessageForOptions = null },
+                    onCopy = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("SMS", targetMsg.body))
+                        Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
+                        selectedMessageForOptions = null
+                    },
+                    onSilencePhrase = { phrase ->
+                        selectedMessageForOptions = null
+                        silencePhraseText = phrase
+                        coroutineScope.launch {
+                            defaultRuleNameForDialog = viewModel.getNextRuleName()
+                            showSilenceDialog = true
+                        }
+                    },
+                    onSilenceSender = {
+                        selectedMessageForOptions = null
+                        viewModel.toggleSilenceSender { silenced ->
+                            Toast.makeText(
+                                context,
+                                if (silenced) "Sender $address added to silent rules" else "Sender $address unsilenced",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                )
             }
         }
     }
@@ -325,12 +561,15 @@ fun Modifier.bubbleBorder(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: SmsMessageEntity) {
+private fun MessageBubble(
+    message: SmsMessageEntity,
+    onMessageLongClick: (SmsMessageEntity) -> Unit
+) {
     val context = LocalContext.current
     val isSent = message.isSent
 
-    // Shape: rounded (12.dp) on 3 corners; pointed (2.dp) on the sender's origin corner
     val bubbleShape = RoundedCornerShape(
         topStart = 12.dp,
         topEnd = 12.dp,
@@ -338,12 +577,6 @@ private fun MessageBubble(message: SmsMessageEntity) {
         bottomEnd = if (isSent) 2.dp else 12.dp
     )
 
-    // Border styling based on status:
-    // - PENDING: Dotted border in subtle zinc
-    // - SENT: Solid border in obsidian
-    // - DELIVERED: Solid border in slight lightish mint green (#34D399)
-    // - FAILED: Solid border in danger red
-    // - INCOMING: Solid border in obsidian
     val isDotted = isSent && message.status == MessageStatus.PENDING
     val borderColor = when {
         !isSent -> ObsidianBorder
@@ -372,15 +605,21 @@ private fun MessageBubble(message: SmsMessageEntity) {
                     shape = bubbleShape,
                     isDotted = isDotted
                 )
+                .combinedClickable(
+                    onClick = { /* allow tap */ },
+                    onLongClick = { onMessageLongClick(message) }
+                )
                 .padding(start = 12.dp, top = 9.dp, end = 12.dp, bottom = 6.dp)
         ) {
             Column {
-                Text(
-                    text = message.body,
-                    color = TextPrimary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
+                SelectionContainer {
+                    Text(
+                        text = message.body,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
 
                 // Inline OTP pill if extracted
                 if (!message.extractedOtp.isNullOrBlank()) {
@@ -446,3 +685,222 @@ private fun MessageBubble(message: SmsMessageEntity) {
         }
     }
 }
+
+@Composable
+fun QuickSilencePhraseDialog(
+    initialPhrase: String,
+    initialRuleName: String,
+    onDismiss: () -> Unit,
+    onSave: (ruleName: String, phrase: String) -> Unit
+) {
+    var ruleName by remember { mutableStateOf(initialRuleName) }
+    var phrase by remember { mutableStateOf(initialPhrase) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsOff,
+                    contentDescription = null,
+                    tint = LinearAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Add to Silent Rules",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    text = "If a message contains this word or sentence (case-insensitive), future notifications will be silenced and the message will be archived.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "RULE NAME",
+                    color = TextTertiary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                TextField(
+                    value = ruleName,
+                    onValueChange = { ruleName = it },
+                    placeholder = { Text("Rule name (optional)", color = TextTertiary) },
+                    singleLine = true,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = PureBlack,
+                        unfocusedContainerColor = PureBlack,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = LinearAccent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(6.dp))
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "WORD OR SENTENCE TO SILENCE",
+                    color = TextTertiary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                TextField(
+                    value = phrase,
+                    onValueChange = { phrase = it },
+                    placeholder = { Text("Word or sentence", color = TextTertiary) },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = PureBlack,
+                        unfocusedContainerColor = PureBlack,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = LinearAccent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(6.dp))
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (phrase.isNotBlank()) {
+                        onSave(ruleName, phrase)
+                    }
+                },
+                enabled = phrase.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LinearAccent,
+                    contentColor = PureBlack
+                )
+            ) {
+                Text("Save Silent Rule", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextTertiary)
+            }
+        }
+    )
+}
+
+@Composable
+fun MessageOptionsDialog(
+    message: SmsMessageEntity,
+    senderAddress: String,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onSilencePhrase: (String) -> Unit,
+    onSilenceSender: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = {
+            Text(
+                text = "Message Options",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "\"${if (message.body.length > 80) message.body.take(80) + "..." else message.body}\"",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Copy option
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onCopy)
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("Copy entire message", color = TextPrimary, fontSize = 14.sp)
+                }
+
+                // Silence phrase option
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onSilencePhrase(message.body) }
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        tint = LinearAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("Add message as silent phrase", color = LinearAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // Silence sender option
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onSilenceSender)
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        tint = TextTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text("Silence this sender ($senderAddress)", color = TextPrimary, fontSize = 14.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = TextTertiary)
+            }
+        }
+    )
+}
+

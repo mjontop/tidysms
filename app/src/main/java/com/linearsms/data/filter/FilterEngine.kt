@@ -19,7 +19,12 @@ object FilterEngine {
             if (!rule.isEnabled) continue
 
             val matchesSender = if (!rule.senderPattern.isNullOrBlank()) {
-                address.contains(rule.senderPattern.trim(), ignoreCase = true)
+                val pattern = rule.senderPattern.trim()
+                val addr = address.trim()
+                // Exact match for sender ID (case-insensitive) or normalized phone number match
+                addr.equals(pattern, ignoreCase = true) ||
+                (isPhoneNumber(pattern) && isPhoneNumber(addr) &&
+                 normalizePhoneNumber(addr) == normalizePhoneNumber(pattern))
             } else false
 
             val matchesKeyword = if (!rule.keywordPattern.isNullOrBlank()) {
@@ -38,5 +43,14 @@ object FilterEngine {
         }
 
         return FilterEvaluationResult(isMatched = false, matchedRule = null)
+    }
+
+    private fun isPhoneNumber(value: String): Boolean {
+        return value.any { it.isDigit() } && value.all { it.isDigit() || it == '+' || it == '-' || it == ' ' || it == '(' || it == ')' }
+    }
+
+    private fun normalizePhoneNumber(value: String): String {
+        val digits = value.filter { it.isDigit() }
+        return if (digits.length >= 10) digits.takeLast(10) else digits
     }
 }

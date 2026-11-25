@@ -102,7 +102,27 @@ class SmsRepository(private val context: Context) {
     // Rules
     fun getAllFilterRules(): Flow<List<FilterRuleEntity>> = filterRuleDao.getAllRules()
 
+    suspend fun getAllFilterRulesList(): List<FilterRuleEntity> = filterRuleDao.getAllRulesList()
+
+    suspend fun getActiveFilterRules(): List<FilterRuleEntity> = filterRuleDao.getActiveRules()
+
+    suspend fun generateNextRuleName(): String {
+        val rules = filterRuleDao.getAllRulesList()
+        val regex = Regex("^Silent Rule (\\d+)$", RegexOption.IGNORE_CASE)
+        var maxNum = 0
+        for (r in rules) {
+            val match = regex.find(r.name.trim())
+            if (match != null) {
+                val num = match.groupValues[1].toIntOrNull() ?: 0
+                if (num > maxNum) maxNum = num
+            }
+        }
+        return "Silent Rule ${maxNum + 1}"
+    }
+
     suspend fun addFilterRule(rule: FilterRuleEntity): Long = filterRuleDao.insertRule(rule)
+
+    suspend fun addFilterRules(rules: List<FilterRuleEntity>): List<Long> = filterRuleDao.insertRules(rules)
 
     suspend fun deleteFilterRule(ruleId: Long) = filterRuleDao.deleteRuleById(ruleId)
 

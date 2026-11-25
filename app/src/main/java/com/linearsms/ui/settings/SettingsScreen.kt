@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
@@ -35,6 +36,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -45,6 +48,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +58,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.linearsms.data.preferences.AppFontSize
+import com.linearsms.data.preferences.AppPreferences
 import com.linearsms.data.repository.SmsRepository
 import com.linearsms.ui.components.GlobalSimSelectionDialog
 import com.linearsms.ui.theme.LinearAccent
@@ -81,6 +91,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val repository = remember { SmsRepository(context) }
+    val appPreferences = remember { AppPreferences.getInstance(context) }
+    val currentFontSize by appPreferences.fontSize.collectAsState()
     val coroutineScope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
 
@@ -92,6 +104,7 @@ fun SettingsScreen(
     var isOtpDeleteEnabled by remember { mutableStateOf(repository.isOtpAutoDeleteEnabled()) }
     var otpDeleteHours by remember { mutableStateOf(repository.getOtpAutoDeleteHours()) }
     var showOtpDialog by remember { mutableStateOf(false) }
+    var showFontSizeDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = PureBlack,
@@ -137,17 +150,39 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 1. Silent Filter Rules
+            // 1. Font Size
+            SettingsItemCard(
+                icon = Icons.Default.FormatSize,
+                title = "Font Size",
+                subtitle = "${currentFontSize.displayName} (${currentFontSize.description})",
+                onClick = { showFontSizeDialog = true }
+            )
+
+            if (showFontSizeDialog) {
+                FontSizeSelectionDialog(
+                    currentSize = currentFontSize,
+                    onDismiss = { showFontSizeDialog = false },
+                    onSelectSize = { chosenSize ->
+                        appPreferences.setFontSize(chosenSize)
+                        showFontSizeDialog = false
+                        Toast.makeText(context, "Font size set to ${chosenSize.displayName}", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 2. Silent Filter Rules
             SettingsItemCard(
                 icon = Icons.Default.FilterList,
                 title = "Silent Filter Rules",
-                subtitle = "Custom rules to silently archive & suppress notifications for promotional messages",
+                subtitle = "Custom rules, keyword filtering, and JSON export/import",
                 onClick = onNavigateToFilterRules
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Default SIM Card for SMS
+            // 3. Default SIM Card for SMS
             SettingsItemCard(
                 icon = Icons.Default.PhoneAndroid,
                 title = "Default SIM for SMS",
@@ -189,7 +224,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Auto-delete OTP Messages
+            // 4. Auto-delete OTP Messages
             SettingsItemCard(
                 icon = Icons.Default.Delete,
                 title = "Auto-delete OTP Messages",
@@ -206,7 +241,7 @@ fun SettingsScreen(
                     initialEnabled = isOtpDeleteEnabled,
                     initialHours = otpDeleteHours,
                     onDismiss = { showOtpDialog = false },
-                    onSave = { enabled, hours ->
+                    onSave = { enabled: Boolean, hours: Int ->
                         repository.setOtpAutoDeleteEnabled(enabled)
                         repository.setOtpAutoDeleteHours(hours)
                         isOtpDeleteEnabled = enabled
@@ -241,7 +276,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 4. Default SMS App Status
+            // 5. Default SMS App Status
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,7 +331,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 5. Manual Sync SMS History
+            // 6. Manual Sync SMS History
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,7 +393,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 6. About Info
+            // 7. About Info
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -394,6 +429,143 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+fun FontSizeSelectionDialog(
+    currentSize: AppFontSize,
+    onDismiss: () -> Unit,
+    onSelectSize: (AppFontSize) -> Unit
+) {
+    var selected by remember { mutableStateOf(currentSize) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.FormatSize,
+                    contentDescription = null,
+                    tint = LinearAccent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Select Font Size",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Adjust text size across messages, thread titles, and UI elements.",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                AppFontSize.entries.forEach { size ->
+                    val isChecked = selected == size
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { selected = size }
+                            .background(if (isChecked) ObsidianCard else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        RadioButton(
+                            selected = isChecked,
+                            onClick = { selected = size },
+                            colors = RadioButtonDefaults.colors(selectedColor = LinearAccent)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = size.displayName,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Normal
+                            )
+                            Text(
+                                text = size.description,
+                                color = TextTertiary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Live Preview
+                Text(
+                    text = "PREVIEW",
+                    color = TextTertiary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val currentDensity = LocalDensity.current
+                val previewDensity = remember(currentDensity, selected) {
+                    Density(
+                        density = currentDensity.density,
+                        fontScale = currentDensity.fontScale * selected.scaleFactor
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PureBlack, RoundedCornerShape(8.dp))
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                        .padding(12.dp)
+                ) {
+                    CompositionLocalProvider(LocalDensity provides previewDensity) {
+                        Column {
+                            Text(
+                                text = "Hello! Your verification code is 482910.",
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Sample message preview in LinearSMS",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSelectSize(selected) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LinearAccent,
+                    contentColor = PureBlack
+                ),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text("Apply", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextTertiary)
+            }
+        }
+    )
 }
 
 @Composable
