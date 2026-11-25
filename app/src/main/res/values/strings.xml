@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">LinearSMS</string>
+    <string name="tab_personal">Personal</string>
+    <string name="tab_business">Business / All</string>
+    <string name="archive_title">Archived</string>
+    <string name="filter_rules_title">Filter Rules</string>
+    <string name="notification_channel_name">SMS Messages</string>
+    <string name="notification_channel_desc">Notifications for incoming text messages</string>
+    <string name="otp_notification_channel_name">High Priority / OTP</string>
+    <string name="otp_notification_channel_desc">Notifications with quick OTP copy actions</string>
+</resources>

@@ -1,0 +1,103 @@
+package com.linearsms.data.telephony
+
+import android.content.Context
+import android.provider.Telephony
+import com.linearsms.data.classification.CategoryClassifier
+import com.linearsms.data.filter.FilterEngine
+import com.linearsms.data.local.LinearSmsDatabase
+import com.linearsms.data.local.entity.SmsMessageEntity
+import com.linearsms.data.otp.OtpExtractor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class TelephonySyncManager(private val context: Context) {
+
+    private val db = LinearSmsDatabase.getInstance(context)
+    private val smsDao = db.smsDao()
+    private val filterRuleDao = db.filterRuleDao()
+
+    suspend fun syncFromTelephony(): Int = withContext(Dispatchers.IO) {
+        val existingIds = smsDao.getAllImportedTelephonyIds().toHashSet()
+        val activeRules = filterRuleDao.getActiveRules()
+
+        val contentResolver = context.contentResolver
+        val uri = Telephony.Sms.CONTENT_URI
+        val projection = arrayOf(
+            Telephony.Sms._ID,
+            Telephony.Sms.THREAD_ID,
+            Telephony.Sms.ADDRESS,
+            Telephony.Sms.BODY,
+            Telephony.Sms.DATE,
+            Telephony.Sms.READ,
+            Telephony.Sms.TYPE
+        )
+
+        val newEntities = mutableListOf<SmsMessageEntity>()
+
+        runCatching {
+            contentResolver.query(
+                uri,
+                projection,
+                null,
+                null,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
+                val threadIdCol = cursor.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
+                val addressCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+                val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+                val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+                val readCol = cursor.getColumnIndexOrThrow(Telephony.Sms.READ)
+                val typeCol = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+
+                while (cursor.moveToNext()) {
+                    val telephonyId = cursor.getLong(idCol)
+                    if (existingIds.contains(telephonyId)) {
+                        continue
+                    }
+
+                    val threadId = cursor.getLong(threadIdCol)
+                    val rawAddress = cursor.getString(addressCol) ?: "Unknown"
+                    val body = cursor.getString(bodyCol) ?: ""
+                    val date = cursor.getLong(dateCol)
+                    val isRead = cursor.getInt(readCol) == 1
+                    val isSent = cursor.getInt(typeCol) == Telephony.Sms.MESSAGE_TYPE_SENT
+
+                    val category = CategoryClassifier.classify(context, rawAddress)
+                    val filterResult = FilterEngine.evaluate(rawAddress, body, activeRules)
+                    val contactName = ContactHelper.getContactName(context, rawAddress)
+                    val extractedOtp = OtpExtractor.extract(body)
+
+                    val entity = SmsMessageEntity(
+                        telephonyId = telephonyId,
+                        threadId = threadId,
+                        address = rawAddress,
+                        contactName = contactName,
+                        body = body,
+                        date = date,
+                        isRead = isRead,
+                        isSent = isSent,
+                        category = category,
+                        isArchived = filterResult.isMatched,
+                        matchedRuleId = filterResult.matchedRule?.id,
+                        extractedOtp = extractedOtp
+                    )
+
+                    newEntities.add(entity)
+
+                    // Batch insert every 200 items to keep memory clean
+                    if (newEntities.size >= 200) {
+                        smsDao.insertMessages(newEntities)
+                        newEntities.clear()
+                    }
+                }
+            }
+        }
+
+        if (newEntities.isNotEmpty()) {
+            smsDao.insertMessages(newEntities)
+        }
+
+        return@withContext newEntities.size
+    }
+}

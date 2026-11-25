@@ -1,0 +1,139 @@
+package com.linearsms
+
+import android.Manifest
+import android.app.Activity
+import android.app.role.RoleManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Telephony
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.navigation.compose.rememberNavController
+import com.linearsms.ui.navigation.LinearSmsNavGraph
+import com.linearsms.ui.navigation.Screen
+import com.linearsms.ui.theme.LinearSmsTheme
+
+class MainActivity : ComponentActivity() {
+
+    private var isDefaultSmsApp by mutableStateOf(false)
+
+    // Activity result launcher for Default SMS App Role
+    private val roleRequestLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isDefaultSmsApp = checkIsDefaultSmsApp()
+    }
+
+    // Permission launcher for SMS and Contacts permissions
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        // Permissions granted callback
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        requestRequiredPermissions()
+        isDefaultSmsApp = checkIsDefaultSmsApp()
+
+        val startDestination = determineStartDestinationFromIntent(intent)
+
+        setContent {
+            LinearSmsTheme {
+                val navController = rememberNavController()
+                LinearSmsNavGraph(
+                    navController = navController,
+                    isDefaultSmsApp = isDefaultSmsApp,
+                    onRequestDefaultSms = { promptDefaultSmsApp() },
+                    startDestination = startDestination
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isDefaultSmsApp = checkIsDefaultSmsApp()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun checkIsDefaultSmsApp(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            roleManager?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        } else {
+            Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        }
+    }
+
+    private fun promptDefaultSmsApp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
+                roleRequestLauncher.launch(intent)
+            }
+        } else {
+            val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
+                putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
+            }
+            roleRequestLauncher.launch(intent)
+        }
+    }
+
+    private fun requestRequiredPermissions() {
+        val permissions = mutableListOf(
+            Manifest.permission.READ_SMS,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_CONTACTS
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun determineStartDestinationFromIntent(intent: Intent?): String {
+        if (intent == null) return Screen.Home.route
+
+        val threadId = intent.getLongExtra("threadId", -1L)
+        if (threadId != -1L) {
+            val address = intent.getStringExtra("address") ?: ""
+            return Screen.Conversation.createRoute(threadId, address)
+        }
+
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SENDTO) {
+            val uri: Uri? = intent.data
+            val schemeSpecific = uri?.schemeSpecificPart
+            if (!schemeSpecific.isNullOrBlank()) {
+                val threadIdForRecipient = schemeSpecific.hashCode().toLong()
+                return Screen.Conversation.createRoute(threadIdForRecipient, schemeSpecific)
+            }
+            return Screen.NewMessage.route
+        }
+
+        return Screen.Home.route
+    }
+}
