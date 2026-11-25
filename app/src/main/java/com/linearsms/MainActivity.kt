@@ -16,27 +16,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.linearsms.data.repository.SmsRepository
 import com.linearsms.ui.navigation.LinearSmsNavGraph
 import com.linearsms.ui.navigation.Screen
 import com.linearsms.ui.theme.LinearSmsTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private var isDefaultSmsApp by mutableStateOf(false)
+    private val repository by lazy { SmsRepository(applicationContext) }
 
     // Activity result launcher for Default SMS App Role
     private val roleRequestLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         isDefaultSmsApp = checkIsDefaultSmsApp()
+        triggerBackgroundSync()
     }
 
     // Permission launcher for SMS and Contacts permissions
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        // Permissions granted callback
+        if (permissions[Manifest.permission.READ_SMS] == true) {
+            triggerBackgroundSync()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,6 +52,10 @@ class MainActivity : ComponentActivity() {
 
         requestRequiredPermissions()
         isDefaultSmsApp = checkIsDefaultSmsApp()
+
+        if (hasReadSmsPermission()) {
+            triggerBackgroundSync()
+        }
 
         val startDestination = determineStartDestinationFromIntent(intent)
 
@@ -63,6 +75,24 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isDefaultSmsApp = checkIsDefaultSmsApp()
+        if (hasReadSmsPermission()) {
+            triggerBackgroundSync()
+        }
+    }
+
+    private fun hasReadSmsPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun triggerBackgroundSync() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.syncMessages()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
