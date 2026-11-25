@@ -10,8 +10,10 @@ import com.linearsms.data.model.SmsCategory
     indices = [
         Index(value = ["threadId"]),
         Index(value = ["address"]),
-        Index(value = ["category", "isArchived"]),
-        Index(value = ["date"])
+        Index(value = ["category", "isArchived", "address", "date"]),
+        Index(value = ["isArchived", "address", "date"]),
+        Index(value = ["date"]),
+        Index(value = ["telephonyId"])
     ]
 )
 data class SmsMessageEntity(

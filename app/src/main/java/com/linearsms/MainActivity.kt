@@ -55,10 +55,6 @@ class MainActivity : ComponentActivity() {
         requestRequiredPermissions()
         isDefaultSmsApp = checkIsDefaultSmsApp()
 
-        if (hasReadSmsPermission()) {
-            triggerBackgroundSync()
-        }
-
         val startDestination = determineStartDestinationFromIntent(intent)
 
         setContent {

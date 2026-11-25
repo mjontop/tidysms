@@ -15,7 +15,7 @@ import com.linearsms.data.local.entity.SmsMessageEntity
         SmsMessageEntity::class,
         FilterRuleEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

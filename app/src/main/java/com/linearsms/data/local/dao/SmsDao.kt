@@ -28,24 +28,26 @@ interface SmsDao {
     fun getMessagesByAddress(address: String): Flow<List<SmsMessageEntity>>
 
     @Query("""
-        SELECT * FROM messages 
-        WHERE id IN (
-            SELECT MAX(id) FROM messages 
+        SELECT m.* FROM messages m
+        INNER JOIN (
+            SELECT address, MAX(date) AS max_date
+            FROM messages
             WHERE isArchived = 0 AND category = :category
-            GROUP BY threadId
-        )
-        ORDER BY date DESC
+            GROUP BY address
+        ) latest ON m.address = latest.address AND m.date = latest.max_date
+        ORDER BY m.date DESC
     """)
     fun getActiveConversationsByCategory(category: SmsCategory): Flow<List<SmsMessageEntity>>
 
     @Query("""
-        SELECT * FROM messages 
-        WHERE id IN (
-            SELECT MAX(id) FROM messages 
+        SELECT m.* FROM messages m
+        INNER JOIN (
+            SELECT address, MAX(date) AS max_date
+            FROM messages
             WHERE isArchived = 1
-            GROUP BY threadId
-        )
-        ORDER BY date DESC
+            GROUP BY address
+        ) latest ON m.address = latest.address AND m.date = latest.max_date
+        ORDER BY m.date DESC
     """)
     fun getArchivedConversations(): Flow<List<SmsMessageEntity>>
 

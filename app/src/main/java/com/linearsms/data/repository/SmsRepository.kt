@@ -25,6 +25,8 @@ class SmsRepository(private val context: Context) {
 
     suspend fun syncMessages() = syncManager.syncFromTelephony()
 
+    suspend fun getMessageCount(): Int = db.smsDao().getMessageCount()
+
     fun getConversationsByCategory(category: SmsCategory): Flow<List<ConversationSummary>> {
         return smsDao.getActiveConversationsByCategory(category).map { entities ->
             entities.map { entity ->

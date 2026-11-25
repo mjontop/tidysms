@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ fun HomeScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val personalList by viewModel.personalConversations.collectAsState()
     val businessList by viewModel.businessConversations.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
 
     var isSearchActive by remember { mutableStateOf(false) }
 
@@ -277,6 +279,7 @@ fun HomeScreen(
                 val conversations = if (page == 0) personalList else businessList
                 ConversationListPage(
                     conversations = conversations,
+                    isLoading = isLoading,
                     emptyMessage = if (page == 0) {
                         "No personal messages\nContacts and mobile numbers will appear here"
                     } else {
@@ -292,10 +295,24 @@ fun HomeScreen(
 @Composable
 private fun ConversationListPage(
     conversations: List<ConversationSummary>,
+    isLoading: Boolean,
     emptyMessage: String,
     onItemClick: (Long, String) -> Unit
 ) {
-    if (conversations.isEmpty()) {
+    if (isLoading && conversations.isEmpty()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp)
+        ) {
+            CircularProgressIndicator(
+                color = LinearAccent,
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp
+            )
+        }
+    } else if (conversations.isEmpty()) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
