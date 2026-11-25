@@ -8,6 +8,7 @@ import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.model.ConversationSummary
 import com.linearsms.data.model.SmsCategory
+import com.linearsms.data.otp.OtpAutoDeleteManager
 import com.linearsms.data.otp.OtpExtractor
 import com.linearsms.data.telephony.ContactHelper
 import com.linearsms.data.telephony.SimCardInfo
@@ -25,6 +26,7 @@ class SmsRepository(private val context: Context) {
     private val syncManager = TelephonySyncManager(context)
     private val smsSender = SmsSender(context)
     private val simManager = SimManager(context)
+    private val otpAutoDeleteManager = OtpAutoDeleteManager(context)
 
     suspend fun syncMessages() = syncManager.syncFromTelephony()
 
@@ -105,4 +107,11 @@ class SmsRepository(private val context: Context) {
     suspend fun deleteFilterRule(ruleId: Long) = filterRuleDao.deleteRuleById(ruleId)
 
     suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) = filterRuleDao.toggleRule(ruleId, isEnabled)
+
+    // OTP Auto-Delete
+    fun isOtpAutoDeleteEnabled(): Boolean = otpAutoDeleteManager.isAutoDeleteEnabled()
+    fun setOtpAutoDeleteEnabled(enabled: Boolean) = otpAutoDeleteManager.setAutoDeleteEnabled(enabled)
+    fun getOtpAutoDeleteHours(): Int = otpAutoDeleteManager.getAutoDeleteHours()
+    fun setOtpAutoDeleteHours(hours: Int) = otpAutoDeleteManager.setAutoDeleteHours(hours)
+    suspend fun cleanupExpiredOtps(): Int = otpAutoDeleteManager.cleanupExpiredOtps()
 }

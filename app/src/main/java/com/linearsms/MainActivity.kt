@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isDefaultSmsApp = checkIsDefaultSmsApp()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { repository.cleanupExpiredOtps() }
+        }
     }
 
     private fun hasReadSmsPermission(): Boolean {
@@ -86,6 +89,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 repository.syncMessages()
+            }
+            runCatching {
+                repository.cleanupExpiredOtps()
             }
         }
     }

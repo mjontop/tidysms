@@ -82,4 +82,18 @@ interface SmsDao {
 
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun getMessageCount(): Int
+
+    @Query("""
+        SELECT * FROM messages 
+        WHERE (category = 'OTP' OR extractedOtp IS NOT NULL) 
+        AND date < :cutoffTimestamp
+    """)
+    suspend fun getExpiredOtpMessages(cutoffTimestamp: Long): List<SmsMessageEntity>
+
+    @Query("""
+        DELETE FROM messages 
+        WHERE (category = 'OTP' OR extractedOtp IS NOT NULL) 
+        AND date < :cutoffTimestamp
+    """)
+    suspend fun deleteExpiredOtpMessages(cutoffTimestamp: Long): Int
 }

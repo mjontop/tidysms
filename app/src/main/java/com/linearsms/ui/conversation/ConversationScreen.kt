@@ -57,12 +57,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.local.entity.SmsMessageEntity
+import com.linearsms.data.model.MessageStatus
 import com.linearsms.ui.components.DeliveryStatusTicks
 import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.components.formatTimestamp
@@ -286,9 +294,34 @@ fun ConversationScreen(
                 key = { index, message -> "${message.id}_$index" }
             ) { _, message ->
                 MessageBubble(message = message)
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
+    }
+}
+
+fun Modifier.bubbleBorder(
+    width: Dp,
+    color: Color,
+    shape: Shape,
+    isDotted: Boolean = false
+): Modifier = this.drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val strokeWidthPx = width.toPx()
+    val stroke = Stroke(
+        width = strokeWidthPx,
+        pathEffect = if (isDotted) PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null
+    )
+    val path = Path().apply {
+        when (outline) {
+            is Outline.Rectangle -> addRect(outline.rect)
+            is Outline.Rounded -> addRoundRect(outline.roundRect)
+            is Outline.Generic -> addPath(outline.path)
+        }
+    }
+    onDrawWithContent {
+        drawContent()
+        drawPath(path, color, style = stroke)
     }
 }
 
@@ -296,6 +329,31 @@ fun ConversationScreen(
 private fun MessageBubble(message: SmsMessageEntity) {
     val context = LocalContext.current
     val isSent = message.isSent
+
+    // Shape: rounded (12.dp) on 3 corners; pointed (2.dp) on the sender's origin corner
+    val bubbleShape = RoundedCornerShape(
+        topStart = 12.dp,
+        topEnd = 12.dp,
+        bottomStart = if (isSent) 12.dp else 2.dp,
+        bottomEnd = if (isSent) 2.dp else 12.dp
+    )
+
+    // Border styling based on status:
+    // - PENDING: Dotted border in subtle zinc
+    // - SENT: Solid border in obsidian
+    // - DELIVERED: Solid border in slight lightish mint green (#34D399)
+    // - FAILED: Solid border in danger red
+    // - INCOMING: Solid border in obsidian
+    val isDotted = isSent && message.status == MessageStatus.PENDING
+    val borderColor = when {
+        !isSent -> ObsidianBorder
+        message.status == MessageStatus.DELIVERED -> Color(0xFF34D399)
+        message.status == MessageStatus.PENDING -> Color(0xFF71717A)
+        message.status == MessageStatus.FAILED -> DangerRed
+        else -> ObsidianBorder
+    }
+
+    val borderWidth = if (isSent && message.status == MessageStatus.DELIVERED) 1.2.dp else 1.dp
 
     Column(
         horizontalAlignment = if (isSent) Alignment.End else Alignment.Start,
@@ -306,26 +364,15 @@ private fun MessageBubble(message: SmsMessageEntity) {
         Box(
             modifier = Modifier
                 .widthIn(max = 290.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 12.dp,
-                        topEnd = 12.dp,
-                        bottomStart = if (isSent) 12.dp else 2.dp,
-                        bottomEnd = if (isSent) 2.dp else 12.dp
-                    )
-                )
+                .clip(bubbleShape)
                 .background(if (isSent) ObsidianCard else ObsidianSurface)
-                .border(
-                    1.dp,
-                    if (isSent) ObsidianBorder else ObsidianBorder,
-                    RoundedCornerShape(
-                        topStart = 12.dp,
-                        topEnd = 12.dp,
-                        bottomStart = if (isSent) 12.dp else 2.dp,
-                        bottomEnd = if (isSent) 2.dp else 12.dp
-                    )
+                .bubbleBorder(
+                    width = borderWidth,
+                    color = borderColor,
+                    shape = bubbleShape,
+                    isDotted = isDotted
                 )
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(start = 12.dp, top = 9.dp, end = 12.dp, bottom = 6.dp)
         ) {
             Column {
                 Text(
@@ -337,7 +384,7 @@ private fun MessageBubble(message: SmsMessageEntity) {
 
                 // Inline OTP pill if extracted
                 if (!message.extractedOtp.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -373,24 +420,28 @@ private fun MessageBubble(message: SmsMessageEntity) {
                         )
                     }
                 }
-            }
-        }
 
-        Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        ) {
-            Text(
-                text = formatTimestamp(message.date),
-                color = TextTertiary,
-                fontSize = 10.sp
-            )
-
-            if (isSent) {
-                Spacer(modifier = Modifier.width(4.dp))
-                DeliveryStatusTicks(status = message.status)
+                // Metadata inside the bubble at bottom-right
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isSent && message.status == MessageStatus.FAILED) {
+                        Text(
+                            text = "Failed • ",
+                            color = DangerRed,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = formatTimestamp(message.date),
+                        color = TextTertiary,
+                        fontSize = 9.5.sp
+                    )
+                }
             }
         }
     }

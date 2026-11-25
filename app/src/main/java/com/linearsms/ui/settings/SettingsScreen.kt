@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,10 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,7 +36,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -55,6 +63,7 @@ import com.linearsms.ui.components.GlobalSimSelectionDialog
 import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianCard
+import com.linearsms.ui.theme.ObsidianSurface
 import com.linearsms.ui.theme.PureBlack
 import com.linearsms.ui.theme.SuccessGreen
 import com.linearsms.ui.theme.TextPrimary
@@ -79,6 +88,10 @@ fun SettingsScreen(
     var globalDefaultSubId by remember { mutableStateOf(repository.getGlobalDefaultSimSubId()) }
     var showGlobalSimDialog by remember { mutableStateOf(false) }
     val currentDefaultSim = availableSims.find { it.subscriptionId == globalDefaultSubId }
+
+    var isOtpDeleteEnabled by remember { mutableStateOf(repository.isOtpAutoDeleteEnabled()) }
+    var otpDeleteHours by remember { mutableStateOf(repository.getOtpAutoDeleteHours()) }
+    var showOtpDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = PureBlack,
@@ -174,6 +187,49 @@ fun SettingsScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 3. Auto-delete OTP Messages
+            SettingsItemCard(
+                icon = Icons.Default.Delete,
+                title = "Auto-delete OTP Messages",
+                subtitle = if (isOtpDeleteEnabled) {
+                    "Automatically delete OTPs after $otpDeleteHours hours (max 1,000 hrs)"
+                } else {
+                    "Disabled (OTPs are kept indefinitely)"
+                },
+                onClick = { showOtpDialog = true }
+            )
+
+            if (showOtpDialog) {
+                OtpAutoDeleteDialog(
+                    initialEnabled = isOtpDeleteEnabled,
+                    initialHours = otpDeleteHours,
+                    onDismiss = { showOtpDialog = false },
+                    onSave = { enabled, hours ->
+                        repository.setOtpAutoDeleteEnabled(enabled)
+                        repository.setOtpAutoDeleteHours(hours)
+                        isOtpDeleteEnabled = enabled
+                        otpDeleteHours = hours
+                        showOtpDialog = false
+                        coroutineScope.launch {
+                            val deleted = repository.cleanupExpiredOtps()
+                            if (deleted > 0) {
+                                Toast.makeText(context, "Cleaned up $deleted expired OTPs", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "OTP auto-delete settings saved", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onCleanNow = {
+                        coroutineScope.launch {
+                            val deleted = repository.cleanupExpiredOtps()
+                            Toast.makeText(context, "Cleaned up $deleted expired OTPs", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
@@ -185,7 +241,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 3. Default SMS App Status
+            // 4. Default SMS App Status
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -240,7 +296,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Manual Sync SMS History
+            // 5. Manual Sync SMS History
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,7 +358,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 5. About Info
+            // 6. About Info
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -338,6 +394,190 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+fun OtpAutoDeleteDialog(
+    initialEnabled: Boolean,
+    initialHours: Int,
+    onDismiss: () -> Unit,
+    onSave: (Boolean, Int) -> Unit,
+    onCleanNow: () -> Unit
+) {
+    var enabled by remember { mutableStateOf(initialEnabled) }
+    var hoursInput by remember { mutableStateOf(initialHours.toString()) }
+    val presets = listOf(5, 10, 24, 72)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = {
+            Text(
+                text = "Auto-delete OTP Messages",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Automatically delete one-time passwords and verification codes to keep your inbox clean.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Toggle Enable/Disable
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (enabled) ObsidianCard else PureBlack)
+                        .border(1.dp, if (enabled) LinearAccent else ObsidianBorder, RoundedCornerShape(8.dp))
+                        .clickable { enabled = !enabled }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { enabled = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = PureBlack,
+                            checkedTrackColor = LinearAccent,
+                            uncheckedThumbColor = TextTertiary,
+                            uncheckedTrackColor = ObsidianCard
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (enabled) "Auto-Delete Active" else "Auto-Delete Disabled",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (enabled) "Expired OTPs will be removed" else "OTPs are kept indefinitely",
+                            color = TextTertiary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (enabled) {
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "DELETE AFTER (HOURS)",
+                        color = TextTertiary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Preset chips
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { preset ->
+                            val isSelected = hoursInput == preset.toString()
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isSelected) LinearAccent else ObsidianCard)
+                                    .border(1.dp, if (isSelected) LinearAccent else ObsidianBorder, RoundedCornerShape(6.dp))
+                                    .clickable { hoursInput = preset.toString() }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "${preset}h",
+                                    color = if (isSelected) PureBlack else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Custom hours input
+                    TextField(
+                        value = hoursInput,
+                        onValueChange = { input ->
+                            val filtered = input.filter { it.isDigit() }
+                            if (filtered.length <= 4) {
+                                val num = filtered.toIntOrNull() ?: 0
+                                if (num <= 1000) {
+                                    hoursInput = filtered
+                                }
+                            }
+                        },
+                        label = { Text("Duration in hours (1 - 1000)", color = TextTertiary, fontSize = 11.sp) },
+                        suffix = { Text("hours", color = TextTertiary, fontSize = 12.sp) },
+                        singleLine = true,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = PureBlack,
+                            unfocusedContainerColor = PureBlack,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            cursorColor = LinearAccent,
+                            focusedIndicatorColor = LinearAccent,
+                            unfocusedIndicatorColor = ObsidianBorder
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Supports 1 to 1,000 hours (≈ 42 days). Recommended: 5 hours.",
+                        color = TextTertiary,
+                        fontSize = 10.5.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (enabled) {
+                    TextButton(onClick = onCleanNow) {
+                        Text("Clean Up Now", color = LinearAccent, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Button(
+                    onClick = {
+                        val hours = (hoursInput.toIntOrNull() ?: 5).coerceIn(1, 1000)
+                        onSave(enabled, hours)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LinearAccent,
+                        contentColor = PureBlack
+                    ),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextTertiary)
+            }
+        }
+    )
 }
 
 @Composable
