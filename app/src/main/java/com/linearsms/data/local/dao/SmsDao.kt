@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.linearsms.data.local.entity.SmsMessageEntity
+import com.linearsms.data.model.MessageStatus
 import com.linearsms.data.model.SmsCategory
 import kotlinx.coroutines.flow.Flow
 
@@ -66,6 +67,9 @@ interface SmsDao {
 
     @Query("UPDATE messages SET isArchived = :isArchived WHERE threadId = :threadId")
     suspend fun setThreadArchived(threadId: Long, isArchived: Boolean)
+
+    @Query("UPDATE messages SET status = :status WHERE id = :messageId")
+    suspend fun updateMessageStatus(messageId: Long, status: MessageStatus)
 
     @Query("DELETE FROM messages WHERE threadId = :threadId")
     suspend fun deleteThread(threadId: Long)

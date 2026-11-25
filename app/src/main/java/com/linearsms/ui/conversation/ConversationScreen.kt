@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.local.entity.SmsMessageEntity
+import com.linearsms.ui.components.DeliveryStatusTicks
 import com.linearsms.ui.components.formatTimestamp
 import com.linearsms.ui.theme.DangerRed
 import com.linearsms.ui.theme.LinearAccent
@@ -366,11 +367,20 @@ private fun MessageBubble(message: SmsMessageEntity) {
 
         Spacer(modifier = Modifier.height(3.dp))
 
-        Text(
-            text = formatTimestamp(message.date),
-            color = TextTertiary,
-            fontSize = 10.sp,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        ) {
+            Text(
+                text = formatTimestamp(message.date),
+                color = TextTertiary,
+                fontSize = 10.sp
+            )
+
+            if (isSent) {
+                Spacer(modifier = Modifier.width(4.dp))
+                DeliveryStatusTicks(status = message.status)
+            }
+        }
     }
 }
