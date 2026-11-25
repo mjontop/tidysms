@@ -237,6 +237,7 @@ fun ConversationItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isUnread = conversation.unreadCount > 0
 
     Row(
         verticalAlignment = Alignment.Top,
@@ -245,21 +246,25 @@ fun ConversationItem(
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Avatar Circle (40.dp, optically centered letter)
+        // Avatar Circle (40.dp, optically centered, bold initial)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(ObsidianCard)
-                .border(1.dp, ObsidianBorder, CircleShape)
+                .background(if (isUnread) LinearAccent.copy(alpha = 0.12f) else ObsidianCard)
+                .border(
+                    1.dp,
+                    if (isUnread) LinearAccent.copy(alpha = 0.5f) else ObsidianBorder,
+                    CircleShape
+                )
         ) {
             val initial = getSenderInitial(conversation.senderDisplayName, conversation.senderAddress)
             Text(
                 text = initial,
-                color = LinearAccent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
+                color = if (isUnread) LinearAccent else TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
                 style = TextStyle(
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                     textAlign = TextAlign.Center
@@ -281,7 +286,7 @@ fun ConversationItem(
                     text = conversation.senderDisplayName?.ifBlank { null } ?: conversation.senderAddress,
                     color = TextPrimary,
                     fontSize = 14.sp,
-                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -289,9 +294,9 @@ fun ConversationItem(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = formatTimestamp(conversation.timestamp),
-                    color = if (conversation.unreadCount > 0) LinearAccent else TextTertiary,
+                    color = if (isUnread) LinearAccent else TextTertiary,
                     fontSize = 11.sp,
-                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Medium else FontWeight.Normal
+                    fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
 
@@ -304,14 +309,15 @@ fun ConversationItem(
             ) {
                 Text(
                     text = conversation.snippet.replace("\n", " "),
-                    color = if (conversation.unreadCount > 0) TextPrimary else TextSecondary,
+                    color = if (isUnread) TextPrimary else TextSecondary,
                     fontSize = 12.sp,
+                    fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
-                if (conversation.unreadCount > 0) {
+                if (isUnread) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier

@@ -94,7 +94,7 @@ fun SimCardIcon(
             text = "$simNumber",
             color = Color.White,
             fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             style = TextStyle(
                 platformStyle = PlatformTextStyle(
                     includeFontPadding = false
