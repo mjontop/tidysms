@@ -108,7 +108,7 @@ fun ArchiveScreen(
                         HorizontalDivider(
                             color = ObsidianBorderSubtle,
                             thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 64.dp)
+                            modifier = Modifier.padding(start = 68.dp)
                         )
                     }
                 }

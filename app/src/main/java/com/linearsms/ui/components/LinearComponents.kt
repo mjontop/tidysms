@@ -44,8 +44,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -207,6 +210,27 @@ fun DefaultSmsBanner(
 }
 
 @Composable
+fun getSenderInitial(displayName: String?, address: String): String {
+    val cleanName = displayName?.trim()?.ifBlank { null }
+    val cleanAddress = address.trim().ifBlank { null }
+    val source = cleanName ?: cleanAddress ?: ""
+
+    // First letter always (A-Z)
+    val firstLetter = source.firstOrNull { it.isLetter() }
+    if (firstLetter != null) {
+        return firstLetter.uppercaseChar().toString()
+    }
+
+    // If numeric sender, return first digit
+    val firstDigit = source.firstOrNull { it.isDigit() }
+    if (firstDigit != null) {
+        return firstDigit.toString()
+    }
+
+    return "B"
+}
+
+@Composable
 fun ConversationItem(
     conversation: ConversationSummary,
     onClick: () -> Unit,
@@ -214,96 +238,93 @@ fun ConversationItem(
 ) {
     val context = LocalContext.current
 
-    Column(
+    Row(
+        verticalAlignment = Alignment.Top,
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+        // Avatar Circle (40.dp, optically centered letter)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(ObsidianCard)
+                .border(1.dp, ObsidianBorder, CircleShape)
         ) {
-            // Avatar Circle
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, CircleShape)
+            val initial = getSenderInitial(conversation.senderDisplayName, conversation.senderAddress)
+            Text(
+                text = initial,
+                color = LinearAccent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                style = TextStyle(
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    textAlign = TextAlign.Center
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        // Sender details & message preview
+        Column(modifier = Modifier.weight(1f)) {
+            // Line 1: Sender & timestamp
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                val initial = (conversation.senderDisplayName ?: conversation.senderAddress)
-                    .firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#"
                 Text(
-                    text = initial,
-                    color = TextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    text = conversation.senderDisplayName?.ifBlank { null } ?: conversation.senderAddress,
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatTimestamp(conversation.timestamp),
+                    color = if (conversation.unreadCount > 0) LinearAccent else TextTertiary,
+                    fontSize = 11.sp,
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Medium else FontWeight.Normal
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
-            // Sender name & timestamp
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = conversation.senderDisplayName ?: conversation.senderAddress,
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+            // Line 2: Snippet & Unread indicator dot
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = conversation.snippet.replace("\n", " "),
+                    color = if (conversation.unreadCount > 0) TextPrimary else TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (conversation.unreadCount > 0) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formatTimestamp(conversation.timestamp),
-                        color = TextTertiary,
-                        fontSize = 11.sp
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(LinearAccent)
                     )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Snippet text & Unread indicator
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = conversation.snippet.replace("\n", " "),
-                        color = if (conversation.unreadCount > 0) TextPrimary else TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    if (conversation.unreadCount > 0) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(LinearAccent)
-                        )
-                    }
                 }
             }
-        }
 
-        // Inline OTP pill if present
-        if (!conversation.extractedOtp.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.padding(start = 48.dp)
-            ) {
+            // Line 3: Inline OTP pill (aligned directly inside the text column)
+            if (!conversation.extractedOtp.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -322,7 +343,7 @@ fun ConversationItem(
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
@@ -335,7 +356,7 @@ fun ConversationItem(
                         text = "OTP: ${conversation.extractedOtp}",
                         color = OtpBadgeText,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

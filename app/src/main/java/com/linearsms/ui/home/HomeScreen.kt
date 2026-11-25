@@ -219,6 +219,10 @@ fun HomeScreen(
             ) {
                 tabs.forEachIndexed { index, title ->
                     val selected = pagerState.currentPage == index
+                    val list = if (index == 0) personalList else businessList
+                    val total = list.size
+                    val unread = list.count { it.unreadCount > 0 }
+
                     Tab(
                         selected = selected,
                         onClick = {
@@ -234,21 +238,31 @@ fun HomeScreen(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (selected) TextPrimary else TextTertiary
                                 )
-                                val count = if (index == 0) personalList.size else businessList.size
-                                if (count > 0) {
+                                if (total > 0) {
                                     Spacer(modifier = Modifier.width(6.dp))
+                                    val pillText = if (unread > 0) "$unread out of $total" else "$total"
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) ObsidianCard else PureBlack)
-                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (unread > 0) LinearAccent.copy(alpha = 0.15f)
+                                                else if (selected) ObsidianCard
+                                                else PureBlack
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (unread > 0) LinearAccent.copy(alpha = 0.6f)
+                                                else ObsidianBorder,
+                                                RoundedCornerShape(10.dp)
+                                            )
                                             .padding(horizontal = 6.dp, vertical = 1.dp)
                                     ) {
                                         Text(
-                                            text = "$count",
+                                            text = pillText,
                                             fontSize = 10.sp,
-                                            color = if (selected) TextSecondary else TextTertiary
+                                            fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (unread > 0) LinearAccent else if (selected) TextSecondary else TextTertiary
                                         )
                                     }
                                 }
@@ -331,7 +345,7 @@ private fun ConversationListPage(
                     HorizontalDivider(
                         color = ObsidianBorderSubtle,
                         thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 64.dp)
+                        modifier = Modifier.padding(start = 68.dp)
                     )
                 }
             }
