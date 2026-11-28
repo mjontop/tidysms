@@ -30,8 +30,7 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/*.version",
                 "DebugProbesKt.bin",
-                "kotlin-tooling-metadata.json",
-                "kotlin/**"
+                "kotlin-tooling-metadata.json"
             )
         }
     }

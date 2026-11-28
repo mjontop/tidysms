@@ -57,6 +57,9 @@ class MainActivity : ComponentActivity() {
 
         requestRequiredPermissions()
         isDefaultSmsApp = checkIsDefaultSmsApp()
+        if (hasReadSmsPermission()) {
+            triggerBackgroundSync()
+        }
 
         val startDestination = determineStartDestinationFromIntent(intent)
 
@@ -79,8 +82,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isDefaultSmsApp = checkIsDefaultSmsApp()
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { repository.cleanupExpiredOtps() }
+        if (hasReadSmsPermission()) {
+            triggerBackgroundSync()
         }
     }
 
@@ -108,11 +111,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkIsDefaultSmsApp(): Boolean {
+        // Telephony.Sms.getDefaultSmsPackage is universally reliable across all Android versions (API 19+)
+        val isDefaultByTelephony = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        if (isDefaultByTelephony) return true
+
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = getSystemService(RoleManager::class.java)
-            roleManager?.isRoleHeld(RoleManager.ROLE_SMS) == true
+            runCatching {
+                val roleManager = getSystemService(RoleManager::class.java)
+                roleManager?.isRoleHeld(RoleManager.ROLE_SMS) == true
+            }.getOrDefault(false)
         } else {
-            Telephony.Sms.getDefaultSmsPackage(this) == packageName
+            false
         }
     }
 
@@ -120,14 +129,25 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = getSystemService(RoleManager::class.java)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
-                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
-                roleRequestLauncher.launch(intent)
+                try {
+                    val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS)
+                    roleRequestLauncher.launch(intent)
+                    return
+                } catch (e: Exception) {
+                    android.util.Log.w("LinearSMS", "RoleManager request failed, falling back to ACTION_CHANGE_DEFAULT", e)
+                }
             }
-        } else {
+        }
+
+        // Reliable fallback for Android 10, 11, and OEM devices where RoleManager is unavailable or fails
+        try {
+            @Suppress("DEPRECATION")
             val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).apply {
                 putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
             }
             roleRequestLauncher.launch(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("LinearSMS", "Failed to launch default SMS dialog", e)
         }
     }
 

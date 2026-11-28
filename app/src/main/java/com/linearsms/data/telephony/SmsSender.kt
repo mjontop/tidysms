@@ -111,6 +111,14 @@ class SmsSender(private val context: Context) {
             val messageId = smsDao.insertMessage(entity)
 
             // 3. Create Sent and Delivery PendingIntents
+            // Note: FLAG_MUTABLE was introduced in API 31 (Android 12). On Android 10/11, PendingIntents
+            // are mutable by default and passing FLAG_MUTABLE can throw IllegalArgumentException.
+            val mutableFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+
             val sentIntent = Intent(context, SmsStatusReceiver::class.java).apply {
                 action = SmsStatusReceiver.ACTION_SMS_SENT
                 putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, messageId)
@@ -119,7 +127,7 @@ class SmsSender(private val context: Context) {
                 context,
                 messageId.toInt(),
                 sentIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                mutableFlags
             )
 
             val deliveryIntent = Intent(context, SmsStatusReceiver::class.java).apply {
@@ -130,7 +138,7 @@ class SmsSender(private val context: Context) {
                 context,
                 (messageId + 500000).toInt(),
                 deliveryIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                mutableFlags
             )
 
             // 4. Dispatch through cellular modem via target SIM SmsManager
