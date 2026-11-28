@@ -3,6 +3,7 @@ package com.linearsms.ui.conversation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
@@ -120,8 +121,10 @@ import com.linearsms.data.telephony.SimCardInfo
 import com.linearsms.ui.components.CategorySelectionDialog
 import com.linearsms.ui.components.CreateCategoryDialog
 import com.linearsms.ui.components.DeliveryStatusTicks
+import com.linearsms.ui.components.LinkifiedMessageBody
 import com.linearsms.ui.components.SimCardIcon
 import com.linearsms.ui.components.SimSelectorChip
+import com.linearsms.ui.components.UrlActionDialog
 import com.linearsms.ui.components.formatTimestamp
 import com.linearsms.ui.components.getSenderInitial
 import com.linearsms.ui.theme.DangerRed
@@ -218,8 +221,12 @@ fun ConversationScreen(
         )
     }
 
-    BackHandler(enabled = isSimPanelOpen || selectionRect != null || activeMessageForToolbar != null) {
-        if (isSimPanelOpen) {
+    var activeUrlPrompt by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = isSimPanelOpen || selectionRect != null || activeMessageForToolbar != null || activeUrlPrompt != null) {
+        if (activeUrlPrompt != null) {
+            activeUrlPrompt = null
+        } else if (isSimPanelOpen) {
             isSimPanelOpen = false
         } else {
             customToolbar.hide()
@@ -707,6 +714,19 @@ fun ConversationScreen(
                             onMessageLongClick = { msg ->
                                 if (isSimPanelOpen) isSimPanelOpen = false
                                 activeMessageForToolbar = msg
+                            },
+                            onUrlClick = { url ->
+                                activeUrlPrompt = url
+                            },
+                            onNumberClick = { number ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Number", number))
+                                Toast.makeText(context, "$number copied to clipboard", Toast.LENGTH_SHORT).show()
+                            },
+                            onEmailClick = { email ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Email", email))
+                                Toast.makeText(context, "$email copied to clipboard", Toast.LENGTH_SHORT).show()
                             }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -921,6 +941,34 @@ fun ConversationScreen(
                     }
                 )
             }
+
+            // Clicked URL Action Dialog (Copy URL / Visit URL)
+            activeUrlPrompt?.let { url ->
+                UrlActionDialog(
+                    url = url,
+                    onDismiss = { activeUrlPrompt = null },
+                    onCopy = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("URL", url))
+                        Toast.makeText(context, "URL copied", Toast.LENGTH_SHORT).show()
+                        activeUrlPrompt = null
+                    },
+                    onVisit = {
+                        val webUrl = if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                            "https://$url"
+                        } else url
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+                        }
+                        activeUrlPrompt = null
+                    }
+                )
+            }
         }
     }
 }
@@ -955,7 +1003,10 @@ fun Modifier.bubbleBorder(
 private fun MessageBubble(
     message: SmsMessageEntity,
     onMessageClick: () -> Unit,
-    onMessageLongClick: (SmsMessageEntity) -> Unit
+    onMessageLongClick: (SmsMessageEntity) -> Unit,
+    onUrlClick: (String) -> Unit,
+    onNumberClick: (String) -> Unit,
+    onEmailClick: (String) -> Unit
 ) {
     val context = LocalContext.current
     val isSent = message.isSent
@@ -1004,14 +1055,16 @@ private fun MessageBubble(
                 .padding(start = 12.dp, top = 9.dp, end = 12.dp, bottom = 6.dp)
         ) {
             Column {
-                SelectionContainer {
-                    Text(
-                        text = message.body,
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                }
+                LinkifiedMessageBody(
+                    text = message.body,
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    linkColor = Color(0xFFA5B4FC),
+                    onUrlClick = onUrlClick,
+                    onNumberClick = onNumberClick,
+                    onEmailClick = onEmailClick
+                )
 
                 // Inline OTP pill if extracted
                 if (!message.extractedOtp.isNullOrBlank()) {
