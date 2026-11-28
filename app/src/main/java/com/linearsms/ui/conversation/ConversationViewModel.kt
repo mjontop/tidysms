@@ -134,7 +134,7 @@ class ConversationViewModel(
         }
     }
 
-    fun onSimSelected(sim: SimCardInfo, remember: Boolean) {
+    fun onSimSelected(sim: SimCardInfo, remember: Boolean = true) {
         _selectedSim.value = sim
         if (remember) {
             viewModelScope.launch(Dispatchers.IO) {

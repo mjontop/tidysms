@@ -31,11 +31,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Label
@@ -84,14 +91,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.model.MessageStatus
+import com.linearsms.data.telephony.SimCardInfo
 import com.linearsms.ui.components.CategorySelectionDialog
 import com.linearsms.ui.components.CreateCategoryDialog
 import com.linearsms.ui.components.DeliveryStatusTicks
+import com.linearsms.ui.components.SimCardIcon
 import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.components.formatTimestamp
 import com.linearsms.ui.theme.DangerRed
@@ -131,8 +141,12 @@ fun ConversationScreen(
 
     var showChangeCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
+    var showSimAttachmentSheet by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
 
     // Text selection toolbar states
     var selectionRect by remember { mutableStateOf<Rect?>(null) }
@@ -162,8 +176,15 @@ fun ConversationScreen(
     // Message context options sheet
     var selectedMessageForOptions by remember { mutableStateOf<SmsMessageEntity?>(null) }
 
-    // Auto-scroll to bottom on new message
-    LaunchedEffect(messages.size) {
+    // Initial scroll to bottom
+    LaunchedEffect(Unit) {
+        if (messages.isNotEmpty()) {
+            listState.scrollToItem(messages.size - 1)
+        }
+    }
+
+    // Auto-scroll to bottom on new message or when keyboard opens/closes
+    LaunchedEffect(messages.size, imeBottom) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
@@ -350,56 +371,87 @@ fun ConversationScreen(
                         .navigationBarsPadding()
                         .imePadding()
                 ) {
-                    HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(ObsidianSurface)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .background(PureBlack)
+                            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)
                     ) {
-                        TextField(
-                            value = inputText,
-                            onValueChange = viewModel::onInputTextChanged,
-                            placeholder = {
-                                Text(
-                                    "Text message (SMS)",
-                                    color = TextTertiary,
-                                    fontSize = 13.sp
-                                )
-                            },
-                            trailingIcon = {
-                                SimSelectorChip(
-                                    selectedSim = selectedSim,
-                                    availableSims = availableSims,
-                                    onSimSelected = viewModel::onSimSelected,
-                                    modifier = Modifier.padding(end = 4.dp)
-                                )
-                            },
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = PureBlack,
-                                unfocusedContainerColor = PureBlack,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                cursorColor = LinearAccent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            shape = RoundedCornerShape(8.dp),
+                        // 1. WhatsApp-Style Rounded Input Capsule
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .weight(1f)
-                                .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
-                        )
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(ObsidianCard)
+                                .border(1.dp, ObsidianBorder, RoundedCornerShape(26.dp))
+                                .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+                        ) {
+                            // Message input field
+                            BasicTextField(
+                                value = inputText,
+                                onValueChange = viewModel::onInputTextChanged,
+                                textStyle = TextStyle(
+                                    color = TextPrimary,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp
+                                ),
+                                cursorBrush = SolidColor(LinearAccent),
+                                maxLines = 5,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 10.dp),
+                                decorationBox = { innerTextField ->
+                                    if (inputText.isEmpty()) {
+                                        Text(
+                                            text = "Message",
+                                            color = TextTertiary,
+                                            fontSize = 15.sp
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            )
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                            // Attachment Icon (SIM Selector)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { showSimAttachmentSheet = true }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                selectedSim?.let { sim ->
+                                    SimCardIcon(
+                                        simNumber = sim.displayNumber,
+                                        accentColor = if (availableSims.size > 1) LinearAccent else TextTertiary
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.AttachFile,
+                                    contentDescription = "Select SIM",
+                                    tint = if (availableSims.size > 1) LinearAccent else TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
 
-                        IconButton(
-                            onClick = viewModel::sendMessage,
-                            enabled = inputText.isNotBlank() && !isSending,
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        // 2. WhatsApp-Style Circular Send Button
+                        val canSend = inputText.isNotBlank() && !isSending
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(if (inputText.isNotBlank()) LinearAccent else ObsidianCard)
+                                .background(if (canSend) LinearAccent else ObsidianCard)
+                                .border(1.dp, if (canSend) LinearAccent else ObsidianBorder, CircleShape)
+                                .clickable(enabled = canSend) {
+                                    viewModel.sendMessage()
+                                }
                         ) {
                             if (isSending) {
                                 CircularProgressIndicator(
@@ -411,8 +463,8 @@ fun ConversationScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "Send",
-                                    tint = if (inputText.isNotBlank()) PureBlack else TextTertiary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (canSend) PureBlack else TextTertiary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -632,6 +684,17 @@ fun ConversationScreen(
                         viewModel.createCategory(name, emoji)
                         showCreateCategoryDialog = false
                     }
+                )
+            }
+
+            if (showSimAttachmentSheet) {
+                WhatsAppSimAttachmentSheet(
+                    availableSims = availableSims,
+                    selectedSim = selectedSim,
+                    onSimSelected = { sim ->
+                        viewModel.onSimSelected(sim)
+                    },
+                    onDismiss = { showSimAttachmentSheet = false }
                 )
             }
         }
@@ -1003,6 +1066,142 @@ fun MessageOptionsDialog(
                 Text("Close", color = TextTertiary)
             }
         }
+    )
+}
+
+@Composable
+fun WhatsAppSimAttachmentSheet(
+    availableSims: List<SimCardInfo>,
+    selectedSim: SimCardInfo?,
+    onSimSelected: (SimCardInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AttachFile,
+                    contentDescription = null,
+                    tint = LinearAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Select SIM for SMS",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = TextTertiary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Tap a SIM card to send messages from:",
+                    color = TextSecondary,
+                    fontSize = 12.5.sp
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    availableSims.forEach { sim ->
+                        val isSelected = selectedSim?.subscriptionId == sim.subscriptionId
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) ObsidianCard else PureBlack)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) LinearAccent else ObsidianBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    onSimSelected(sim)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 14.dp, horizontal = 8.dp)
+                        ) {
+                            // Circular icon container (WhatsApp attachment style)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) LinearAccent.copy(alpha = 0.2f) else ObsidianSurface)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) LinearAccent else ObsidianBorder,
+                                        CircleShape
+                                    )
+                            ) {
+                                SimCardIcon(
+                                    simNumber = sim.displayNumber,
+                                    accentColor = if (isSelected) LinearAccent else TextSecondary
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = "SIM ${sim.displayNumber}",
+                                color = if (isSelected) LinearAccent else TextPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            if (sim.displayName.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = sim.displayName,
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Active",
+                                    color = LinearAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(LinearAccent.copy(alpha = 0.15f))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {}
     )
 }
 
