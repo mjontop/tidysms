@@ -3,9 +3,9 @@ package com.linearsms.ui.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.linearsms.data.local.entity.CustomCategoryEntity
 import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.model.ConversationSummary
-import com.linearsms.data.model.SmsCategory
 import com.linearsms.data.repository.SmsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -21,7 +21,9 @@ import kotlinx.coroutines.launch
 
 sealed class SelectedFolder {
     object Personal : SelectedFolder()
+    object Banking : SelectedFolder()
     object Business : SelectedFolder()
+    data class Custom(val categoryId: String, val categoryName: String, val emoji: String) : SelectedFolder()
     object AllInbox : SelectedFolder()
     data class Rule(val ruleId: Long, val ruleName: String) : SelectedFolder()
 }
@@ -46,13 +48,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val filterRules: StateFlow<List<FilterRuleEntity>> = repository.getAllFilterRules()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // All categories (built-in + custom)
+    val categories: StateFlow<List<CustomCategoryEntity>> = repository.getAllCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Raw folder streams for count badges
     val rawPersonalConversations: StateFlow<List<ConversationSummary>> =
-        repository.getConversationsByCategory(SmsCategory.PERSONAL)
+        repository.getConversationsByCategory("PERSONAL")
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rawBankingConversations: StateFlow<List<ConversationSummary>> =
+        repository.getConversationsByCategory("BANKING")
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val rawBusinessConversations: StateFlow<List<ConversationSummary>> =
-        repository.getConversationsByCategory(SmsCategory.BUSINESS)
+        repository.getConversationsByCategory("BUSINESS")
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val rawAllInboxConversations: StateFlow<List<ConversationSummary>> =
@@ -65,8 +75,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         combine(
             _selectedFolder.flatMapLatest { folder ->
                 when (folder) {
-                    SelectedFolder.Personal -> repository.getConversationsByCategory(SmsCategory.PERSONAL)
-                    SelectedFolder.Business -> repository.getConversationsByCategory(SmsCategory.BUSINESS)
+                    SelectedFolder.Personal -> repository.getConversationsByCategory("PERSONAL")
+                    SelectedFolder.Banking -> repository.getConversationsByCategory("BANKING")
+                    SelectedFolder.Business -> repository.getConversationsByCategory("BUSINESS")
+                    is SelectedFolder.Custom -> repository.getConversationsByCategory(folder.categoryId)
                     SelectedFolder.AllInbox -> repository.getAllConversations()
                     is SelectedFolder.Rule -> repository.getConversationsByRule(folder.ruleId)
                 }
@@ -84,6 +96,48 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectFolder(folder: SelectedFolder) {
         _selectedFolder.value = folder
+    }
+
+    fun setSendersCategoryByThreadIds(threadIds: List<Long>, categoryId: String) {
+        viewModelScope.launch {
+            val addresses = currentConversations.value
+                .filter { it.threadId in threadIds }
+                .map { it.senderAddress }
+                .distinct()
+            if (addresses.isNotEmpty()) {
+                repository.setSendersCategory(addresses, categoryId)
+            }
+        }
+    }
+
+    fun createCustomCategory(name: String, emoji: String, onCreated: ((CustomCategoryEntity) -> Unit)? = null) {
+        viewModelScope.launch {
+            val cat = repository.createCustomCategory(name, emoji)
+            onCreated?.invoke(cat)
+        }
+    }
+
+    fun deleteCustomCategory(categoryId: String) {
+        viewModelScope.launch {
+            repository.deleteCustomCategory(categoryId)
+            val current = _selectedFolder.value
+            if (current is SelectedFolder.Custom && current.categoryId == categoryId) {
+                _selectedFolder.value = SelectedFolder.Personal
+            }
+        }
+    }
+
+    fun renameFilterRule(ruleId: Long, newName: String) {
+        viewModelScope.launch {
+            val trimmed = newName.trim()
+            if (trimmed.isNotBlank()) {
+                repository.renameFilterRule(ruleId, trimmed)
+                val current = _selectedFolder.value
+                if (current is SelectedFolder.Rule && current.ruleId == ruleId) {
+                    _selectedFolder.value = SelectedFolder.Rule(ruleId, trimmed)
+                }
+            }
+        }
     }
 
     private fun checkAndSync() {

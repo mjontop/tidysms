@@ -4,95 +4,126 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.linearsms.data.repository.SmsRepository
-import com.linearsms.data.telephony.SimCardInfo
+import com.linearsms.data.telephony.ContactHelper
+import com.linearsms.data.telephony.DeviceContact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+enum class SelectContactTab {
+    CONTACTS,
+    DIALER
+}
 
 class NewMessageViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SmsRepository(application)
 
-    private val _recipient = MutableStateFlow("")
-    val recipient: StateFlow<String> = _recipient.asStateFlow()
+    private val _selectedTab = MutableStateFlow(SelectContactTab.CONTACTS)
+    val selectedTab: StateFlow<SelectContactTab> = _selectedTab.asStateFlow()
 
-    private val _message = MutableStateFlow("")
-    val message: StateFlow<String> = _message.asStateFlow()
+    private val _contacts = MutableStateFlow<List<DeviceContact>>(emptyList())
+    val contacts: StateFlow<List<DeviceContact>> = _contacts.asStateFlow()
 
-    private val _isSending = MutableStateFlow(false)
-    val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
+    private val _isLoadingContacts = MutableStateFlow(false)
+    val isLoadingContacts: StateFlow<Boolean> = _isLoadingContacts.asStateFlow()
 
-    private val _availableSims = MutableStateFlow<List<SimCardInfo>>(emptyList())
-    val availableSims: StateFlow<List<SimCardInfo>> = _availableSims.asStateFlow()
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedSim = MutableStateFlow<SimCardInfo?>(null)
-    val selectedSim: StateFlow<SimCardInfo?> = _selectedSim.asStateFlow()
+    private val _isSearchActive = MutableStateFlow(false)
+    val isSearchActive: StateFlow<Boolean> = _isSearchActive.asStateFlow()
+
+    private val _selectedContacts = MutableStateFlow<Set<DeviceContact>>(emptySet())
+    val selectedContacts: StateFlow<Set<DeviceContact>> = _selectedContacts.asStateFlow()
+
+    private val _isMultiSelectMode = MutableStateFlow(false)
+    val isMultiSelectMode: StateFlow<Boolean> = _isMultiSelectMode.asStateFlow()
+
+    private val _dialerNumber = MutableStateFlow("")
+    val dialerNumber: StateFlow<String> = _dialerNumber.asStateFlow()
+
+    val filteredContacts: StateFlow<List<DeviceContact>> =
+        combine(_contacts, _searchQuery) { contactList, query ->
+            val trimmedQuery = query.trim()
+            if (trimmedQuery.isEmpty()) {
+                contactList
+            } else {
+                contactList.filter { contact ->
+                    contact.name.contains(trimmedQuery, ignoreCase = true) ||
+                        contact.number.contains(trimmedQuery, ignoreCase = true)
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        loadSimInfo()
+        loadContacts()
     }
 
-    private fun loadSimInfo() {
+    fun loadContacts() {
         viewModelScope.launch {
-            val sims = withContext(Dispatchers.IO) {
-                repository.getAvailableSims()
+            _isLoadingContacts.value = true
+            val fetched = withContext(Dispatchers.IO) {
+                ContactHelper.getAllContacts(getApplication())
             }
-            _availableSims.value = sims
-            val globalSubId = withContext(Dispatchers.IO) {
-                repository.getGlobalDefaultSimSubId()
-            }
-            val active = sims.find { it.subscriptionId == globalSubId } ?: sims.firstOrNull()
-            _selectedSim.value = active
+            _contacts.value = fetched
+            _isLoadingContacts.value = false
         }
     }
 
-    fun onRecipientChanged(value: String) {
-        _recipient.value = value
-        if (value.isNotBlank()) {
-            viewModelScope.launch {
-                val preferredSubId = withContext(Dispatchers.IO) {
-                    repository.getPreferredSimForAddress(value)
-                }
-                if (preferredSubId != null) {
-                    _availableSims.value.find { it.subscriptionId == preferredSubId }?.let { matched ->
-                        _selectedSim.value = matched
-                    }
-                }
-            }
+    fun onTabSelected(tab: SelectContactTab) {
+        _selectedTab.value = tab
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setSearchActive(active: Boolean) {
+        _isSearchActive.value = active
+        if (!active) {
+            _searchQuery.value = ""
         }
     }
 
-    fun onSimSelected(sim: SimCardInfo, remember: Boolean) {
-        _selectedSim.value = sim
-        val dest = _recipient.value.trim()
-        if (remember && dest.isNotBlank()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                repository.setPreferredSimForAddress(dest, sim.subscriptionId)
-            }
+    fun onDialerNumberChanged(number: String) {
+        _dialerNumber.value = number
+    }
+
+    fun enterMultiSelectMode(initialContact: DeviceContact? = null) {
+        _isMultiSelectMode.value = true
+        _selectedTab.value = SelectContactTab.CONTACTS
+        if (initialContact != null) {
+            _selectedContacts.value = setOf(initialContact)
         }
     }
 
-    fun onMessageChanged(value: String) {
-        _message.value = value
+    fun exitMultiSelectMode() {
+        _isMultiSelectMode.value = false
+        _selectedContacts.value = emptySet()
     }
 
-    fun sendSms(onSuccess: (Long, String) -> Unit) {
-        val dest = _recipient.value.trim()
-        val text = _message.value.trim()
-        if (dest.isBlank() || text.isBlank() || _isSending.value) return
-
-        val subId = _selectedSim.value?.subscriptionId
-        viewModelScope.launch {
-            _isSending.value = true
-            val result = repository.sendMessage(dest, text, subId)
-            _isSending.value = false
-            if (result.isSuccess) {
-                val threadId = dest.hashCode().toLong()
-                onSuccess(threadId, dest)
-            }
+    fun toggleContactSelection(contact: DeviceContact) {
+        val current = _selectedContacts.value.toMutableSet()
+        val existing = current.find { it.number == contact.number }
+        if (existing != null) {
+            current.remove(existing)
+        } else {
+            current.add(contact)
         }
+        _selectedContacts.value = current
+        if (!_isMultiSelectMode.value && current.isNotEmpty()) {
+            _isMultiSelectMode.value = true
+        }
+    }
+
+    fun resolveOrCreateThreadId(address: String): Long {
+        return repository.getOrCreateThreadId(address)
     }
 }

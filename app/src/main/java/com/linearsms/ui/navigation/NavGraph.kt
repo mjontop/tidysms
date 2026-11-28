@@ -11,6 +11,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.linearsms.ui.archive.ArchiveScreen
+import com.linearsms.ui.broadcast.BroadcastScreen
+import com.linearsms.ui.broadcast.BroadcastViewModel
 import com.linearsms.ui.compose.NewMessageScreen
 import com.linearsms.ui.conversation.ConversationScreen
 import com.linearsms.ui.conversation.ConversationViewModel
@@ -112,11 +114,45 @@ fun LinearSmsNavGraph(
         composable(Screen.NewMessage.route) {
             NewMessageScreen(
                 onBackClick = { navController.popBackStack() },
-                onMessageSent = { threadId, address ->
+                onNavigateToConversation = { threadId, address ->
                     navController.navigate(Screen.Conversation.createRoute(threadId, address)) {
                         popUpTo(Screen.Home.route)
                     }
+                },
+                onNavigateToBroadcast = { recipients ->
+                    navController.navigate(Screen.Broadcast.createRoute(recipients))
                 }
+            )
+        }
+
+        composable(
+            route = Screen.Broadcast.route,
+            arguments = listOf(
+                navArgument("recipients") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val rawRecipients = backStackEntry.arguments?.getString("recipients") ?: ""
+            val decoded = Uri.decode(rawRecipients)
+            val recipientsList = decoded.split(",").map { it.trim() }.filter { it.isNotEmpty() && it != "none" }
+
+            val broadcastViewModel: BroadcastViewModel = viewModel(
+                key = "Broadcast_$decoded",
+                factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                        return BroadcastViewModel(application, recipientsList) as T
+                    }
+                }
+            )
+
+            BroadcastScreen(
+                onBackClick = { navController.popBackStack() },
+                onBroadcastSent = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                    }
+                },
+                viewModel = broadcastViewModel
             )
         }
     }

@@ -10,6 +10,13 @@ data class ContactDetails(
     val photoUri: String?
 )
 
+data class DeviceContact(
+    val id: String,
+    val name: String,
+    val number: String,
+    val photoUri: String? = null
+)
+
 object ContactHelper {
 
     // Fast in-memory cache to prevent blocking IPC binder calls during UI rendering
@@ -70,5 +77,59 @@ object ContactHelper {
 
     fun isSavedContact(context: Context, phoneNumber: String?): Boolean {
         return !getContactName(context, phoneNumber).isNullOrBlank()
+    }
+
+    fun getAllContacts(context: Context): List<DeviceContact> {
+        val contacts = mutableListOf<DeviceContact>()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+        )
+        val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC"
+
+        runCatching {
+            context.contentResolver.query(uri, projection, null, null, sortOrder)?.use { cursor ->
+                val idIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val photoIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
+
+                val seen = mutableSetOf<String>()
+                while (cursor.moveToNext()) {
+                    val id = if (idIndex != -1) cursor.getString(idIndex) ?: "" else ""
+                    val rawName = if (nameIndex != -1) cursor.getString(nameIndex) else null
+                    val rawNumber = if (numberIndex != -1) cursor.getString(numberIndex) else null
+                    val photo = if (photoIndex != -1) cursor.getString(photoIndex) else null
+
+                    if (!rawNumber.isNullOrBlank()) {
+                        val trimmedNumber = rawNumber.trim()
+                        val normalizedNumber = trimmedNumber.replace(Regex("[^0-9+]"), "")
+                        val displayName = rawName?.trim()?.ifBlank { null } ?: trimmedNumber
+                        val dedupeKey = "$displayName|$normalizedNumber"
+
+                        if (seen.add(dedupeKey)) {
+                            // Seed cache
+                            contactCache[trimmedNumber] = ContactDetails(displayName, photo)
+                            if (normalizedNumber.isNotBlank()) {
+                                contactCache[normalizedNumber] = ContactDetails(displayName, photo)
+                            }
+
+                            contacts.add(
+                                DeviceContact(
+                                    id = id,
+                                    name = displayName,
+                                    number = trimmedNumber,
+                                    photoUri = photo
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return contacts
     }
 }

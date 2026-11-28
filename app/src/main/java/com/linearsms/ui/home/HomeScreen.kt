@@ -1,6 +1,7 @@
 package com.linearsms.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AllInbox
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -34,6 +37,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -79,13 +85,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.linearsms.data.local.entity.CustomCategoryEntity
 import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.model.ConversationSummary
 import com.linearsms.data.preferences.AppPreferences
 import com.linearsms.data.preferences.ThemeMode
+import com.linearsms.ui.components.CategorySelectionDialog
 import com.linearsms.ui.components.ConversationItem
+import com.linearsms.ui.components.CreateCategoryDialog
 import com.linearsms.ui.components.DefaultSmsBanner
 import com.linearsms.ui.components.LinearSearchBar
+import com.linearsms.ui.filter.RenameFilterRuleDialog
 import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianBorderSubtle
@@ -119,8 +129,17 @@ fun HomeScreen(
     val isLoading by viewModel.isLoading.collectAsState()
 
     val rawPersonalList by viewModel.rawPersonalConversations.collectAsState()
+    val rawBankingList by viewModel.rawBankingConversations.collectAsState()
     val rawBusinessList by viewModel.rawBusinessConversations.collectAsState()
     val rawAllInboxList by viewModel.rawAllInboxConversations.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+
+    var showChangeCategoryDialog by remember { mutableStateOf(false) }
+    var showCreateCategoryDialog by remember { mutableStateOf(false) }
+
+    var isInboxesExpanded by remember { mutableStateOf(true) }
+    var isSilentFiltersExpanded by remember { mutableStateOf(false) }
+    var ruleToRenameInDrawer by remember { mutableStateOf<FilterRuleEntity?>(null) }
 
     var isSearchActive by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -172,51 +191,135 @@ fun HomeScreen(
                     HorizontalDivider(color = ObsidianBorderSubtle, thickness = 1.dp)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Section 1: Inboxes
-                    DrawerSectionHeader(title = "INBOXES")
+                    // Section 1: Inboxes Accordion (Default Open)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isInboxesExpanded = !isInboxesExpanded }
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "INBOXES",
+                            color = TextTertiary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (isInboxesExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isInboxesExpanded) "Collapse inboxes" else "Expand inboxes",
+                            tint = TextTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
 
-                    DrawerFolderItem(
-                        icon = Icons.Default.Person,
-                        label = "Personal",
-                        count = rawPersonalList.size,
-                        isSelected = selectedFolder is SelectedFolder.Personal,
-                        onClick = {
-                            viewModel.selectFolder(SelectedFolder.Personal)
-                            coroutineScope.launch { drawerState.close() }
-                        }
-                    )
+                    AnimatedVisibility(visible = isInboxesExpanded) {
+                        Column {
+                            DrawerFolderItem(
+                                icon = Icons.Default.Person,
+                                label = "Personal",
+                                count = rawPersonalList.size,
+                                isSelected = selectedFolder is SelectedFolder.Personal,
+                                onClick = {
+                                    viewModel.selectFolder(SelectedFolder.Personal)
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
 
-                    DrawerFolderItem(
-                        icon = Icons.Default.BusinessCenter,
-                        label = "Business",
-                        count = rawBusinessList.size,
-                        isSelected = selectedFolder is SelectedFolder.Business,
-                        onClick = {
-                            viewModel.selectFolder(SelectedFolder.Business)
-                            coroutineScope.launch { drawerState.close() }
-                        }
-                    )
+                            DrawerFolderItem(
+                                icon = Icons.Default.AccountBalance,
+                                label = "Banking",
+                                count = rawBankingList.size,
+                                isSelected = selectedFolder is SelectedFolder.Banking,
+                                onClick = {
+                                    viewModel.selectFolder(SelectedFolder.Banking)
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
 
-                    DrawerFolderItem(
-                        icon = Icons.Default.AllInbox,
-                        label = "All Inbox",
-                        count = rawAllInboxList.size,
-                        isSelected = selectedFolder is SelectedFolder.AllInbox,
-                        onClick = {
-                            viewModel.selectFolder(SelectedFolder.AllInbox)
-                            coroutineScope.launch { drawerState.close() }
+                            DrawerFolderItem(
+                                icon = Icons.Default.BusinessCenter,
+                                label = "Business",
+                                count = rawBusinessList.size,
+                                isSelected = selectedFolder is SelectedFolder.Business,
+                                onClick = {
+                                    viewModel.selectFolder(SelectedFolder.Business)
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
+
+                            // Custom Categories created by user
+                            categories.filter { !it.isBuiltIn }.forEach { cat ->
+                                val count = rawAllInboxList.count { it.category == cat.id }
+                                val isSelected = selectedFolder is SelectedFolder.Custom &&
+                                        (selectedFolder as SelectedFolder.Custom).categoryId == cat.id
+                                DrawerEmojiFolderItem(
+                                    emoji = cat.emoji,
+                                    label = cat.name,
+                                    count = count,
+                                    isSelected = isSelected,
+                                    onClick = {
+                                        viewModel.selectFolder(SelectedFolder.Custom(cat.id, cat.name, cat.emoji))
+                                        coroutineScope.launch { drawerState.close() }
+                                    }
+                                )
+                            }
+
+                            DrawerFolderItem(
+                                icon = Icons.Default.AllInbox,
+                                label = "All Inbox",
+                                count = rawAllInboxList.size,
+                                isSelected = selectedFolder is SelectedFolder.AllInbox,
+                                onClick = {
+                                    viewModel.selectFolder(SelectedFolder.AllInbox)
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
+
+                            // + New Category Button
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ObsidianCard)
+                                    .clickable {
+                                        coroutineScope.launch { drawerState.close() }
+                                        showCreateCategoryDialog = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = LinearAccent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "New category",
+                                        color = LinearAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
-                    )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = ObsidianBorderSubtle, thickness = 1.dp)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Section 2: Custom Silent Filters
+                    // Section 2: Custom Silent Filters Accordion (Default Closed)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { isSilentFiltersExpanded = !isSilentFiltersExpanded }
                             .padding(horizontal = 20.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -227,6 +330,15 @@ fun HomeScreen(
                             letterSpacing = 0.5.sp,
                             modifier = Modifier.weight(1f)
                         )
+                        if (filterRules.isNotEmpty()) {
+                            Text(
+                                text = "${filterRules.size}",
+                                color = TextTertiary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 coroutineScope.launch { drawerState.close() }
@@ -241,40 +353,54 @@ fun HomeScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (isSilentFiltersExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isSilentFiltersExpanded) "Collapse silent filters" else "Expand silent filters",
+                            tint = TextTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
 
-                    if (filterRules.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ObsidianCard)
-                                .clickable {
-                                    coroutineScope.launch { drawerState.close() }
-                                    onNavigateToFilterRules()
+                    AnimatedVisibility(visible = isSilentFiltersExpanded) {
+                        Column {
+                            if (filterRules.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(ObsidianCard)
+                                        .clickable {
+                                            coroutineScope.launch { drawerState.close() }
+                                            onNavigateToFilterRules()
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "+ Create first silent rule",
+                                        color = LinearAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "+ Create first silent rule",
-                                color = LinearAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    } else {
-                        filterRules.forEach { rule ->
-                            val isRuleSelected = selectedFolder is SelectedFolder.Rule &&
-                                    (selectedFolder as SelectedFolder.Rule).ruleId == rule.id
-                            DrawerRuleItem(
-                                rule = rule,
-                                isSelected = isRuleSelected,
-                                onClick = {
-                                    viewModel.selectFolder(SelectedFolder.Rule(rule.id, rule.name))
-                                    coroutineScope.launch { drawerState.close() }
+                            } else {
+                                filterRules.forEach { rule ->
+                                    val isRuleSelected = selectedFolder is SelectedFolder.Rule &&
+                                            (selectedFolder as SelectedFolder.Rule).ruleId == rule.id
+                                    DrawerRuleItem(
+                                        rule = rule,
+                                        isSelected = isRuleSelected,
+                                        onClick = {
+                                            viewModel.selectFolder(SelectedFolder.Rule(rule.id, rule.name))
+                                            coroutineScope.launch { drawerState.close() }
+                                        },
+                                        onRename = {
+                                            ruleToRenameInDrawer = rule
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
 
@@ -462,6 +588,19 @@ fun HomeScreen(
                             )
                         }
 
+                        // Change Category button
+                        IconButton(
+                            onClick = { showChangeCategoryDialog = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Label,
+                                contentDescription = "Move to category",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
                         // Delete button
                         IconButton(
                             onClick = { showDeleteConfirmDialog = true },
@@ -568,6 +707,28 @@ fun HomeScreen(
                                         showMoreMenu = false
                                     }
                                 )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Move to category",
+                                            color = TextPrimary,
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Label,
+                                            contentDescription = null,
+                                            tint = LinearAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showChangeCategoryDialog = true
+                                    }
+                                )
                             }
                         }
                     }
@@ -598,7 +759,9 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             val title = when (val folder = selectedFolder) {
                                 SelectedFolder.Personal -> "Personal"
+                                SelectedFolder.Banking -> "Banking"
                                 SelectedFolder.Business -> "Business"
+                                is SelectedFolder.Custom -> "${folder.emoji} ${folder.categoryName}"
                                 SelectedFolder.AllInbox -> "All Inbox"
                                 is SelectedFolder.Rule -> folder.ruleName
                             }
@@ -701,7 +864,9 @@ fun HomeScreen(
                 // Main Conversations Content List
                 val emptyMessage = when (val folder = selectedFolder) {
                     SelectedFolder.Personal -> "No personal messages\nContacts and mobile numbers will appear here"
+                    SelectedFolder.Banking -> "No banking messages\nVerified bank alerts & financial notifications will appear here"
                     SelectedFolder.Business -> "No business messages\nTRAI headers & service alerts will appear here"
+                    is SelectedFolder.Custom -> "No messages in ${folder.categoryName}\nMessages moved to this category will appear here"
                     SelectedFolder.AllInbox -> "No messages found in your inbox"
                     is SelectedFolder.Rule -> "No silenced messages for \"${folder.ruleName}\"\nMessages matching this filter rule will appear here"
                 }
@@ -764,6 +929,56 @@ fun HomeScreen(
                     ) {
                         Text("Cancel", color = TextSecondary)
                     }
+                }
+            )
+        }
+
+        // Rename Filter Rule Dialog (from Drawer)
+        ruleToRenameInDrawer?.let { rule ->
+            RenameFilterRuleDialog(
+                currentName = rule.name,
+                onDismiss = { ruleToRenameInDrawer = null },
+                onRename = { newName ->
+                    viewModel.renameFilterRule(rule.id, newName)
+                    ruleToRenameInDrawer = null
+                }
+            )
+        }
+
+        // Category Selection Dialog
+        if (showChangeCategoryDialog) {
+            CategorySelectionDialog(
+                categories = categories,
+                currentCategoryId = null,
+                senderLabel = if (selectedThreadIds.size == 1) "1 conversation" else "${selectedThreadIds.size} conversations",
+                onDismiss = { showChangeCategoryDialog = false },
+                onSelectCategory = { catId ->
+                    viewModel.setSendersCategoryByThreadIds(selectedThreadIds.toList(), catId)
+                    selectedThreadIds.clear()
+                    showChangeCategoryDialog = false
+                },
+                onCreateNewCategory = {
+                    showChangeCategoryDialog = false
+                    showCreateCategoryDialog = true
+                },
+                onDeleteCategory = { catId ->
+                    viewModel.deleteCustomCategory(catId)
+                }
+            )
+        }
+
+        // Create Category Dialog
+        if (showCreateCategoryDialog) {
+            CreateCategoryDialog(
+                onDismiss = { showCreateCategoryDialog = false },
+                onCreate = { name, emoji ->
+                    viewModel.createCustomCategory(name, emoji) { newCat ->
+                        if (selectedThreadIds.isNotEmpty()) {
+                            viewModel.setSendersCategoryByThreadIds(selectedThreadIds.toList(), newCat.id)
+                            selectedThreadIds.clear()
+                        }
+                    }
+                    showCreateCategoryDialog = false
                 }
             )
         }
@@ -842,10 +1057,68 @@ private fun DrawerFolderItem(
 }
 
 @Composable
+private fun DrawerEmojiFolderItem(
+    emoji: String,
+    label: String,
+    count: Int?,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        icon = {
+            Text(
+                text = emoji,
+                fontSize = 16.sp
+            )
+        },
+        label = {
+            Text(
+                text = label,
+                fontSize = 13.5.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) TextPrimary else TextSecondary
+            )
+        },
+        badge = if (count != null && count > 0) {
+            {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) LinearAccent.copy(alpha = 0.15f) else ObsidianCard)
+                        .border(
+                            1.dp,
+                            if (isSelected) LinearAccent.copy(alpha = 0.6f) else ObsidianBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "$count",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSelected) LinearAccent else TextTertiary
+                    )
+                }
+            }
+        } else null,
+        selected = isSelected,
+        onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = ObsidianCard,
+            unselectedContainerColor = ObsidianSurface
+        ),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
 private fun DrawerRuleItem(
     rule: FilterRuleEntity,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRename: () -> Unit
 ) {
     NavigationDrawerItem(
         icon = {
@@ -876,6 +1149,19 @@ private fun DrawerRuleItem(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        },
+        badge = {
+            IconButton(
+                onClick = onRename,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Rename ${rule.name}",
+                    tint = TextTertiary,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         },
         selected = isSelected,

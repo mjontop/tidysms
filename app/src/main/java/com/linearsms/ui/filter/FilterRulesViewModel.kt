@@ -57,6 +57,12 @@ class FilterRulesViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun renameRule(ruleId: Long, newName: String) {
+        viewModelScope.launch {
+            repository.renameFilterRule(ruleId, newName)
+        }
+    }
+
     suspend fun exportRulesJson(): String = withContext(Dispatchers.IO) {
         val currentRules = repository.getAllFilterRulesList()
         FilterConfigManager.exportToJson(currentRules)

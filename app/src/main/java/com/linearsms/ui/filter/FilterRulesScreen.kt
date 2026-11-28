@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MoreVert
@@ -98,6 +99,7 @@ fun FilterRulesScreen(
     val rules by viewModel.rules.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var ruleToRename by remember { mutableStateOf<FilterRuleEntity?>(null) }
     var defaultRuleName by remember { mutableStateOf("Silent Rule 1") }
     var showMenu by remember { mutableStateOf(false) }
 
@@ -316,6 +318,7 @@ fun FilterRulesScreen(
                     FilterRuleItem(
                         rule = rule,
                         onToggle = { isEnabled -> viewModel.toggleRule(rule.id, isEnabled) },
+                        onRename = { ruleToRename = rule },
                         onDelete = { viewModel.deleteRule(rule.id) }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -331,6 +334,18 @@ fun FilterRulesScreen(
                 onAddRule = { name, sender, keyword, type ->
                     viewModel.addRule(name, sender, keyword, type)
                     showAddDialog = false
+                }
+            )
+        }
+
+        // Rename Rule Dialog
+        ruleToRename?.let { rule ->
+            RenameFilterRuleDialog(
+                currentName = rule.name,
+                onDismiss = { ruleToRename = null },
+                onRename = { newName ->
+                    viewModel.renameRule(rule.id, newName)
+                    ruleToRename = null
                 }
             )
         }
@@ -487,6 +502,7 @@ fun FilterRulesScreen(
 private fun FilterRuleItem(
     rule: FilterRuleEntity,
     onToggle: (Boolean) -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     Box(
@@ -553,6 +569,15 @@ private fun FilterRuleItem(
                 )
 
                 Spacer(modifier = Modifier.width(6.dp))
+
+                IconButton(onClick = onRename) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Rename",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
 
                 IconButton(onClick = onDelete) {
                     Icon(
@@ -751,6 +776,80 @@ private fun AddFilterRuleDialog(
                 )
             ) {
                 Text("Save Rule", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextTertiary)
+            }
+        }
+    )
+}
+
+@Composable
+fun RenameFilterRuleDialog(
+    currentName: String,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Unit
+) {
+    var newName by remember { mutableStateOf(currentName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianCard,
+        title = {
+            Text(
+                text = "Rename Filter Rule",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "FILTER NAME",
+                    color = TextTertiary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                TextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = ObsidianSurface,
+                        unfocusedContainerColor = ObsidianSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = LinearAccent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (newName.isNotBlank()) {
+                        onRename(newName.trim())
+                    }
+                },
+                enabled = newName.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LinearAccent,
+                    contentColor = PureBlack
+                ),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text("Save", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

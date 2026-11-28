@@ -91,7 +91,8 @@ class SmsSender(private val context: Context) {
                 threadId = cleanedAddress.hashCode().toLong()
             }
 
-            val category = CategoryClassifier.classify(context, cleanedAddress)
+            val overrideCategory = db.categoryDao().getOverrideForAddress(cleanedAddress)
+            val category = overrideCategory ?: CategoryClassifier.classify(context, cleanedAddress)
             val contactName = ContactHelper.getContactName(context, cleanedAddress)
 
             // 2. Insert into Room DB with PENDING status

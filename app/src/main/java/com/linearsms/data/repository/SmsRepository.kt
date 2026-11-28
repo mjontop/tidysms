@@ -4,10 +4,11 @@ import android.content.Context
 import com.linearsms.data.classification.CategoryClassifier
 import com.linearsms.data.filter.FilterEngine
 import com.linearsms.data.local.LinearSmsDatabase
+import com.linearsms.data.local.entity.CustomCategoryEntity
 import com.linearsms.data.local.entity.FilterRuleEntity
+import com.linearsms.data.local.entity.SenderCategoryOverrideEntity
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.model.ConversationSummary
-import com.linearsms.data.model.SmsCategory
 import com.linearsms.data.otp.OtpAutoDeleteManager
 import com.linearsms.data.otp.OtpExtractor
 import com.linearsms.data.telephony.ContactHelper
@@ -27,6 +28,7 @@ class SmsRepository(private val context: Context) {
     private val db = LinearSmsDatabase.getInstance(context)
     private val smsDao = db.smsDao()
     private val filterRuleDao = db.filterRuleDao()
+    private val categoryDao = db.categoryDao()
     private val syncManager = TelephonySyncManager(context)
     private val smsSender = SmsSender(context)
     private val simManager = SimManager(context)
@@ -55,19 +57,31 @@ class SmsRepository(private val context: Context) {
     }
 
     suspend fun syncMessages(): Int {
+        ensureDefaultCategories()
         val count = syncManager.syncFromTelephony()
         runCatching {
             val activeRules = filterRuleDao.getActiveRules()
             for (rule in activeRules) {
                 applyRuleRetroactively(rule)
             }
+            reclassifyExistingMessages()
         }
         return count
     }
 
+    suspend fun ensureDefaultCategories() {
+        categoryDao.insertCategories(
+            listOf(
+                CustomCategoryEntity("PERSONAL", "Personal", "👤", isBuiltIn = true, createdAt = 1),
+                CustomCategoryEntity("BANKING", "Banking", "🏦", isBuiltIn = true, createdAt = 2),
+                CustomCategoryEntity("BUSINESS", "Business", "💼", isBuiltIn = true, createdAt = 3)
+            )
+        )
+    }
+
     suspend fun getMessageCount(): Int = db.smsDao().getMessageCount()
 
-    fun getConversationsByCategory(category: SmsCategory): Flow<List<ConversationSummary>> {
+    fun getConversationsByCategory(category: String): Flow<List<ConversationSummary>> {
         return combine(smsDao.getActiveConversationsByCategory(category), _pinnedThreadIds) { entities, pinned ->
             mapToSummaries(entities, pinned)
         }
@@ -119,6 +133,42 @@ class SmsRepository(private val context: Context) {
 
     fun getMessagesByThread(threadId: Long): Flow<List<SmsMessageEntity>> {
         return smsDao.getMessagesByThread(threadId)
+    }
+
+    fun getMessagesForConversation(threadId: Long, address: String): Flow<List<SmsMessageEntity>> {
+        return if (threadId > 0) {
+            smsDao.getMessagesByThreadOrAddress(threadId, address)
+        } else {
+            smsDao.getMessagesByAddress(address)
+        }
+    }
+
+    fun getOrCreateThreadId(address: String): Long {
+        val cleaned = address.trim().replace(Regex("[^0-9+]"), "")
+        var threadId = 0L
+        runCatching {
+            threadId = android.provider.Telephony.Threads.getOrCreateThreadId(
+                context,
+                cleaned.ifBlank { address }
+            )
+        }
+        if (threadId <= 0L) {
+            threadId = (cleaned.ifBlank { address }).hashCode().toLong()
+        }
+        return threadId
+    }
+
+    suspend fun sendBroadcastMessage(
+        recipients: List<String>,
+        body: String,
+        subscriptionId: Int? = null
+    ): Map<String, Result<Long>> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val results = mutableMapOf<String, Result<Long>>()
+        for (recipient in recipients.distinct()) {
+            val res = smsSender.sendSms(recipient, body, subscriptionId)
+            results[recipient] = res
+        }
+        results
     }
 
     suspend fun markThreadAsRead(threadId: Long) {
@@ -232,6 +282,63 @@ class SmsRepository(private val context: Context) {
     suspend fun deleteFilterRule(ruleId: Long) = filterRuleDao.deleteRuleById(ruleId)
 
     suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) = filterRuleDao.toggleRule(ruleId, isEnabled)
+
+    suspend fun renameFilterRule(ruleId: Long, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isNotBlank()) {
+            filterRuleDao.renameRule(ruleId, trimmed)
+        }
+    }
+
+    suspend fun reclassifyExistingMessages() {
+        ensureDefaultCategories()
+        val overrides = categoryDao.getAllOverridesSync().associate { it.senderAddress to it.categoryId }
+        val addresses = smsDao.getAllDistinctAddresses()
+        for (addr in addresses) {
+            val finalCat = overrides[addr.trim()] ?: CategoryClassifier.classify(context, addr)
+            smsDao.updateCategoryForAddress(addr, finalCat)
+        }
+    }
+
+    // Custom Categories & Sender Overrides
+    fun getAllCategories(): Flow<List<CustomCategoryEntity>> = categoryDao.getAllCategories()
+
+    suspend fun createCustomCategory(name: String, emoji: String): CustomCategoryEntity {
+        val id = "cat_" + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
+        val entity = CustomCategoryEntity(
+            id = id,
+            name = name.trim(),
+            emoji = emoji.trim().ifEmpty { "🏷️" },
+            isBuiltIn = false
+        )
+        categoryDao.insertCategory(entity)
+        return entity
+    }
+
+    suspend fun deleteCustomCategory(categoryId: String) {
+        val addresses = categoryDao.getAddressesForCategory(categoryId)
+        categoryDao.deleteCategoryById(categoryId)
+        categoryDao.removeOverridesForCategory(categoryId)
+        for (addr in addresses) {
+            val defaultCat = CategoryClassifier.classify(context, addr)
+            smsDao.updateCategoryForAddress(addr, defaultCat)
+        }
+    }
+
+    suspend fun setSenderCategory(address: String, categoryId: String) {
+        val cleaned = address.trim()
+        categoryDao.insertOverride(SenderCategoryOverrideEntity(senderAddress = cleaned, categoryId = categoryId))
+        smsDao.updateCategoryForAddress(cleaned, categoryId)
+    }
+
+    suspend fun setSendersCategory(addresses: List<String>, categoryId: String) {
+        val cleaned = addresses.map { it.trim() }.distinct()
+        val overrides = cleaned.map { SenderCategoryOverrideEntity(senderAddress = it, categoryId = categoryId) }
+        categoryDao.insertOverrides(overrides)
+        smsDao.updateCategoryForAddresses(cleaned, categoryId)
+    }
+
+    fun getSenderCategory(address: String): Flow<String?> = categoryDao.getOverrideForAddressFlow(address.trim())
 
     // OTP Auto-Delete
     fun isOtpAutoDeleteEnabled(): Boolean = otpAutoDeleteManager.isAutoDeleteEnabled()

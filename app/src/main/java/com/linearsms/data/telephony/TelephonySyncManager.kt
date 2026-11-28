@@ -26,6 +26,7 @@ class TelephonySyncManager(private val context: Context) {
         try {
             val latestImportedDate = smsDao.getLatestImportedDate()
             val activeRules = filterRuleDao.getActiveRules()
+            val categoryOverrides = db.categoryDao().getAllOverridesSync().associate { it.senderAddress to it.categoryId }
 
             val contentResolver = context.contentResolver
             val uri = Telephony.Sms.CONTENT_URI
@@ -91,7 +92,7 @@ class TelephonySyncManager(private val context: Context) {
                         // Ensure threadId is non-zero so group-by never bundles distinct senders
                         val threadId = if (rawThreadId > 0) rawThreadId else rawAddress.hashCode().toLong()
 
-                        val category = CategoryClassifier.classify(context, rawAddress)
+                        val category = categoryOverrides[rawAddress.trim()] ?: CategoryClassifier.classify(context, rawAddress)
                         val filterResult = FilterEngine.evaluate(rawAddress, body, activeRules)
                         val contactName = ContactHelper.getContactName(context, rawAddress)
                         val extractedOtp = OtpExtractor.extract(body)

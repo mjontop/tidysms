@@ -38,4 +38,7 @@ interface FilterRuleDao {
 
     @Query("UPDATE filter_rules SET isEnabled = :isEnabled WHERE id = :ruleId")
     suspend fun toggleRule(ruleId: Long, isEnabled: Boolean)
+
+    @Query("UPDATE filter_rules SET name = :newName WHERE id = :ruleId")
+    suspend fun renameRule(ruleId: Long, newName: String)
 }

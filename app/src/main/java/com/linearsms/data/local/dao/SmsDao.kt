@@ -30,6 +30,16 @@ interface SmsDao {
 
     @Query("""
         SELECT * FROM messages 
+        WHERE (:threadId > 0 AND threadId = :threadId) OR address = :address 
+        ORDER BY date ASC
+    """)
+    fun getMessagesByThreadOrAddress(threadId: Long, address: String): Flow<List<SmsMessageEntity>>
+
+    @Query("SELECT threadId FROM messages WHERE address = :address LIMIT 1")
+    suspend fun getThreadIdForAddress(address: String): Long?
+
+    @Query("""
+        SELECT * FROM messages 
         WHERE id IN (
             SELECT id FROM (
                 SELECT id, MAX(date) 
@@ -40,7 +50,7 @@ interface SmsDao {
         )
         ORDER BY date DESC
     """)
-    fun getActiveConversationsByCategory(category: SmsCategory): Flow<List<SmsMessageEntity>>
+    fun getActiveConversationsByCategory(category: String): Flow<List<SmsMessageEntity>>
 
     @Query("""
         SELECT * FROM messages 
@@ -139,6 +149,15 @@ interface SmsDao {
 
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun getMessageCount(): Int
+
+    @Query("SELECT DISTINCT address FROM messages")
+    suspend fun getAllDistinctAddresses(): List<String>
+
+    @Query("UPDATE messages SET category = :newCategory WHERE address = :address")
+    suspend fun updateCategoryForAddress(address: String, newCategory: String)
+
+    @Query("UPDATE messages SET category = :newCategory WHERE address IN (:addresses)")
+    suspend fun updateCategoryForAddresses(addresses: List<String>, newCategory: String)
 
     @Query("""
         SELECT * FROM messages 

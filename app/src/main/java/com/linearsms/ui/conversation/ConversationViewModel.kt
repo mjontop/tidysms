@@ -3,6 +3,7 @@ package com.linearsms.ui.conversation
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.linearsms.data.local.entity.CustomCategoryEntity
 import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.model.RuleType
@@ -26,7 +27,7 @@ class ConversationViewModel(
     private val repository = SmsRepository(application)
 
     val messages: StateFlow<List<SmsMessageEntity>> =
-        repository.getMessagesByThread(threadId)
+        repository.getMessagesForConversation(threadId, address)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _inputText = MutableStateFlow("")
@@ -43,6 +44,14 @@ class ConversationViewModel(
 
     private val _isSenderSilenced = MutableStateFlow(false)
     val isSenderSilenced: StateFlow<Boolean> = _isSenderSilenced.asStateFlow()
+
+    val allCategories: StateFlow<List<CustomCategoryEntity>> =
+        repository.getAllCategories()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val senderCategoryOverride: StateFlow<String?> =
+        repository.getSenderCategory(address)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     init {
         markAsRead()
@@ -172,6 +181,26 @@ class ConversationViewModel(
     fun deleteThread() {
         viewModelScope.launch {
             repository.deleteThread(threadId)
+        }
+    }
+
+    fun setCategory(categoryId: String) {
+        viewModelScope.launch {
+            repository.setSenderCategory(address, categoryId)
+        }
+    }
+
+    fun createCategory(name: String, emoji: String, onCreated: ((CustomCategoryEntity) -> Unit)? = null) {
+        viewModelScope.launch {
+            val cat = repository.createCustomCategory(name, emoji)
+            repository.setSenderCategory(address, cat.id)
+            onCreated?.invoke(cat)
+        }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            repository.deleteCustomCategory(categoryId)
         }
     }
 }

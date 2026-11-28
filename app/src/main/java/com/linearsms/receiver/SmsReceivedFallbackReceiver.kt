@@ -49,7 +49,8 @@ class SmsReceivedFallbackReceiver : BroadcastReceiver() {
                 val filterResult = FilterEngine.evaluate(senderAddress, messageBody, activeRules)
                 val isArchived = filterResult.isMatched
 
-                val category = CategoryClassifier.classify(context, senderAddress)
+                val overrideCategory = db.categoryDao().getOverrideForAddress(senderAddress.trim())
+                val category = overrideCategory ?: CategoryClassifier.classify(context, senderAddress)
                 val contactName = ContactHelper.getContactName(context, senderAddress)
                 val extractedOtp = OtpExtractor.extract(messageBody)
 

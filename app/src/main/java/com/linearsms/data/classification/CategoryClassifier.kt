@@ -15,42 +15,75 @@ object CategoryClassifier {
     // Pure numeric international phone numbers (at least 7 digits)
     private val genericPhonePattern = Regex("^\\+?\\d{7,15}$")
 
-    fun classify(context: Context, rawAddress: String?): SmsCategory {
-        if (rawAddress.isNullOrBlank()) return SmsCategory.BUSINESS
+    private val bankSuffixes = listOf("BK", "BNK", "BANK", "INB", "CRD", "CARD", "PSG", "MUTUAL", "MF")
+
+    private val bankBrandTokens = listOf(
+        // Indian Major Banks
+        "HDFC", "SBI", "SBIN", "ICICI", "AXIS", "KOTAK", "PNB", "BOB", "BOI", "BARBOD",
+        "CANARA", "CANBNK", "UNION", "UNIONB", "INDUS", "INDUSB", "YESB", "YESBNK",
+        "IDFC", "IDFCFB", "RBL", "RBLBNK", "BANDHAN", "AUBANK", "AUFIN", "FEDERAL",
+        "FEDBNK", "UCO", "UCOBNK", "CENTRAL", "IOB", "INDIANB", "EQUITAS", "UJJIVAN",
+        // Global Recognized Banks
+        "CITI", "CITIBK", "CITIBANK", "HSBC", "SCBLTD", "STANCHAR", "BARCLAYS",
+        "CHASE", "BOFA", "WELLS", "REVOLUT", "MONZO", "DBS", "SANTANDER",
+        // Official Payment Networks & RBI-Regulated Fintechs
+        "NPCI", "BHIM", "PAYTM", "PYTM", "GPAY", "PHONEPE", "PHNPE", "CRED",
+        "SLICE", "AMEX", "BAJFIN", "BAJAJ", "TATACAP", "MUTHOOT", "ZERODH",
+        "GROWW", "UPSTOX", "EPFOHO", "ITDEPT", "RUPAY", "MASTERCARD", "VISA"
+    )
+
+    fun isBankingSender(rawAddress: String?): Boolean {
+        if (rawAddress.isNullOrBlank()) return false
+        val cleaned = rawAddress.trim()
+
+        // Numeric phone numbers can NEVER be institutional banking senders (strict anti-phishing rule)
+        val numericOnly = cleaned.replace(" ", "").replace("-", "")
+        if (standardMobilePattern.matches(numericOnly) || genericPhonePattern.matches(numericOnly)) {
+            if (!cleaned.any { it.isLetter() }) return false
+        }
+
+        val entity = if (cleaned.contains("-")) {
+            cleaned.substringAfter("-").trim().uppercase()
+        } else {
+            cleaned.uppercase()
+        }
+
+        // Must contain letters to be an authentic institutional entity
+        if (!entity.any { it.isLetter() }) return false
+
+        // Suffix matches (e.g. HDFCBK, SBIINB, SBICRD, CANBNK)
+        if (bankSuffixes.any { entity.endsWith(it) }) {
+            return true
+        }
+
+        // Brand token matches
+        return bankBrandTokens.any { token ->
+            entity.contains(token)
+        }
+    }
+
+    fun classify(context: Context, rawAddress: String?): String {
+        if (rawAddress.isNullOrBlank()) return "BUSINESS"
 
         val cleaned = rawAddress.trim()
 
-        // 1. Check if the sender is an existing saved contact in the device phonebook
+        // 1. Saved contacts in phonebook are ALWAYS PERSONAL
         if (ContactHelper.isSavedContact(context, cleaned)) {
-            return SmsCategory.PERSONAL
+            return "PERSONAL"
         }
 
-        // 2. Explicit TRAI sender headers (e.g., VM-HDFCBK, AD-ZOMATO)
-        if (traiHeaderPattern.matches(cleaned)) {
-            return SmsCategory.BUSINESS
-        }
-
-        // 3. Short codes (3 to 6 digits, e.g. 56767, 1901)
-        if (cleaned.length in 3..6 && cleaned.all { it.isDigit() }) {
-            return SmsCategory.BUSINESS
-        }
-
-        // 4. Any sender containing letters (e.g. "HDFCBK", "AMAZON", "GOOGLE")
-        if (cleaned.any { it.isLetter() }) {
-            return SmsCategory.BUSINESS
-        }
-
-        // 5. Standard 10-digit mobile phone numbers
+        // 2. Standard 10-digit mobile numbers are ALWAYS PERSONAL (Never Banking or Business)
         val numericOnly = cleaned.replace(" ", "").replace("-", "")
-        if (standardMobilePattern.matches(numericOnly)) {
-            return SmsCategory.PERSONAL
+        if (standardMobilePattern.matches(numericOnly) || (genericPhonePattern.matches(numericOnly) && !cleaned.any { it.isLetter() })) {
+            return "PERSONAL"
         }
 
-        // 6. Generic international phone number format
-        if (genericPhonePattern.matches(numericOnly)) {
-            return SmsCategory.PERSONAL
+        // 3. Official Institutional Banking & Financial Entity Headers
+        if (isBankingSender(cleaned)) {
+            return "BANKING"
         }
 
-        return SmsCategory.BUSINESS
+        // 4. Everything else commercial / telecom / promotions / delivery
+        return "BUSINESS"
     }
 }

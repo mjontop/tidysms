@@ -7,7 +7,7 @@ data class ConversationSummary(
     val snippet: String,
     val timestamp: Long,
     val unreadCount: Int,
-    val category: SmsCategory,
+    val category: String,
     val isArchived: Boolean,
     val containsOtp: Boolean = false,
     val extractedOtp: String? = null,

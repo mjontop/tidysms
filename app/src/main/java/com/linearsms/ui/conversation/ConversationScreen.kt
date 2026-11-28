@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -87,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linearsms.data.local.entity.SmsMessageEntity
 import com.linearsms.data.model.MessageStatus
+import com.linearsms.ui.components.CategorySelectionDialog
+import com.linearsms.ui.components.CreateCategoryDialog
 import com.linearsms.ui.components.DeliveryStatusTicks
 import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.components.formatTimestamp
@@ -120,6 +124,13 @@ fun ConversationScreen(
     val availableSims by viewModel.availableSims.collectAsState()
     val selectedSim by viewModel.selectedSim.collectAsState()
     val isSenderSilenced by viewModel.isSenderSilenced.collectAsState()
+    val allCategories by viewModel.allCategories.collectAsState()
+    val senderCategoryOverride by viewModel.senderCategoryOverride.collectAsState()
+    val currentCategory = senderCategoryOverride ?: messages.firstOrNull()?.category
+    val currentCategoryEntity = allCategories.find { it.id == currentCategory }
+
+    var showChangeCategoryDialog by remember { mutableStateOf(false) }
+    var showCreateCategoryDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
 
@@ -168,6 +179,7 @@ fun ConversationScreen(
                         title = {
                             Column {
                                 val contactName = messages.firstOrNull()?.contactName
+                                    ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, address)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = contactName ?: address,
@@ -184,8 +196,29 @@ fun ConversationScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
+                                    currentCategoryEntity?.let { cat ->
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(ObsidianCard)
+                                                .border(0.8.dp, ObsidianBorder, RoundedCornerShape(6.dp))
+                                                .clickable { showChangeCategoryDialog = true }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(text = cat.emoji, fontSize = 11.sp)
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = cat.name,
+                                                color = TextSecondary,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
                                 }
-                                if (contactName != null) {
+                                if (contactName != null && !contactName.equals(address, ignoreCase = true)) {
                                     Text(
                                         text = address,
                                         color = TextTertiary,
@@ -247,6 +280,22 @@ fun ConversationScreen(
                                                     Toast.LENGTH_SHORT
                                                 ).show()
                                             }
+                                        }
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = { Text("Change category", color = TextPrimary, fontSize = 14.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Label,
+                                                contentDescription = null,
+                                                tint = LinearAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            showChangeCategoryDialog = true
                                         }
                                     )
 
@@ -376,6 +425,29 @@ fun ConversationScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
+                if (messages.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "No message history",
+                            color = TextSecondary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Send a text below to start the conversation",
+                            color = TextTertiary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -529,6 +601,36 @@ fun ConversationScreen(
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
+                    }
+                )
+            }
+
+            if (showChangeCategoryDialog) {
+                CategorySelectionDialog(
+                    categories = allCategories,
+                    currentCategoryId = currentCategory,
+                    senderLabel = address,
+                    onDismiss = { showChangeCategoryDialog = false },
+                    onSelectCategory = { catId ->
+                        viewModel.setCategory(catId)
+                        showChangeCategoryDialog = false
+                    },
+                    onCreateNewCategory = {
+                        showChangeCategoryDialog = false
+                        showCreateCategoryDialog = true
+                    },
+                    onDeleteCategory = { catId ->
+                        viewModel.deleteCategory(catId)
+                    }
+                )
+            }
+
+            if (showCreateCategoryDialog) {
+                CreateCategoryDialog(
+                    onDismiss = { showCreateCategoryDialog = false },
+                    onCreate = { name, emoji ->
+                        viewModel.createCategory(name, emoji)
+                        showCreateCategoryDialog = false
                     }
                 )
             }

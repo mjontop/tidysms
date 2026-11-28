@@ -4,7 +4,6 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.linearsms.data.model.MessageStatus
-import com.linearsms.data.model.SmsCategory
 
 @Entity(
     tableName = "messages",
@@ -28,7 +27,7 @@ data class SmsMessageEntity(
     val date: Long,
     val isRead: Boolean = false,
     val isSent: Boolean = false,
-    val category: SmsCategory = SmsCategory.BUSINESS,
+    val category: String = "BUSINESS",
     val isArchived: Boolean = false,
     val matchedRuleId: Long? = null,
     val extractedOtp: String? = null,
