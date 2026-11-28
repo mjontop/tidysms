@@ -2,6 +2,7 @@ package com.linearsms.data.repository
 
 import android.content.Context
 import com.linearsms.data.classification.CategoryClassifier
+import com.linearsms.data.filter.FilterBackupManager
 import com.linearsms.data.filter.FilterEngine
 import com.linearsms.data.local.LinearSmsDatabase
 import com.linearsms.data.local.entity.CustomCategoryEntity
@@ -16,12 +17,15 @@ import com.linearsms.data.telephony.SimCardInfo
 import com.linearsms.data.telephony.SimManager
 import com.linearsms.data.telephony.SmsSender
 import com.linearsms.data.telephony.TelephonySyncManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class SmsRepository(private val context: Context) {
 
@@ -37,6 +41,12 @@ class SmsRepository(private val context: Context) {
     private val pinnedPrefs = context.getSharedPreferences("pinned_threads_prefs", Context.MODE_PRIVATE)
     private val _pinnedThreadIds = MutableStateFlow(loadPinnedThreadIds())
     val pinnedThreadIds: StateFlow<Set<Long>> = _pinnedThreadIds.asStateFlow()
+
+    init {
+        CoroutineScope(Dispatchers.IO).launch {
+            FilterBackupManager.autoRestoreOrRefresh(context, this@SmsRepository)
+        }
+    }
 
     private fun loadPinnedThreadIds(): Set<Long> {
         val raw = pinnedPrefs.getStringSet("pinned_thread_ids", emptySet()) ?: emptySet()
@@ -58,6 +68,7 @@ class SmsRepository(private val context: Context) {
 
     suspend fun syncMessages(): Int {
         ensureDefaultCategories()
+        FilterBackupManager.autoRestoreOrRefresh(context, this)
         val count = syncManager.syncFromTelephony()
         runCatching {
             val activeRules = filterRuleDao.getActiveRules()
@@ -250,6 +261,7 @@ class SmsRepository(private val context: Context) {
     suspend fun addFilterRule(rule: FilterRuleEntity): Long {
         val ruleId = filterRuleDao.insertRule(rule)
         applyRuleRetroactively(rule.copy(id = ruleId))
+        FilterBackupManager.backupRules(context, getAllFilterRulesList())
         return ruleId
     }
 
@@ -260,6 +272,7 @@ class SmsRepository(private val context: Context) {
                 applyRuleRetroactively(rules[index].copy(id = id))
             }
         }
+        FilterBackupManager.backupRules(context, getAllFilterRulesList())
         return ruleIds
     }
 
@@ -279,14 +292,21 @@ class SmsRepository(private val context: Context) {
         }
     }
 
-    suspend fun deleteFilterRule(ruleId: Long) = filterRuleDao.deleteRuleById(ruleId)
+    suspend fun deleteFilterRule(ruleId: Long) {
+        filterRuleDao.deleteRuleById(ruleId)
+        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+    }
 
-    suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) = filterRuleDao.toggleRule(ruleId, isEnabled)
+    suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) {
+        filterRuleDao.toggleRule(ruleId, isEnabled)
+        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+    }
 
     suspend fun renameFilterRule(ruleId: Long, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isNotBlank()) {
             filterRuleDao.renameRule(ruleId, trimmed)
+            FilterBackupManager.backupRules(context, getAllFilterRulesList())
         }
     }
 
