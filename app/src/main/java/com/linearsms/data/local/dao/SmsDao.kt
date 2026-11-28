@@ -56,6 +56,54 @@ interface SmsDao {
     """)
     fun getArchivedConversations(): Flow<List<SmsMessageEntity>>
 
+    @Query("""
+        SELECT * FROM messages 
+        WHERE id IN (
+            SELECT id FROM (
+                SELECT id, MAX(date) 
+                FROM messages 
+                GROUP BY address
+            )
+        )
+        ORDER BY date DESC
+    """)
+    fun getAllConversations(): Flow<List<SmsMessageEntity>>
+
+    @Query("""
+        SELECT * FROM messages 
+        WHERE id IN (
+            SELECT id FROM (
+                SELECT id, MAX(date) 
+                FROM messages 
+                WHERE matchedRuleId = :ruleId
+                GROUP BY address
+            )
+        )
+        ORDER BY date DESC
+    """)
+    fun getConversationsByMatchedRule(ruleId: Long): Flow<List<SmsMessageEntity>>
+
+    @Query("""
+        UPDATE messages 
+        SET isArchived = 1, matchedRuleId = :ruleId 
+        WHERE (matchedRuleId IS NULL OR matchedRuleId = 0) AND body LIKE '%' || :keyword || '%'
+    """)
+    suspend fun tagAndArchiveByKeyword(ruleId: Long, keyword: String): Int
+
+    @Query("""
+        UPDATE messages 
+        SET isArchived = 1, matchedRuleId = :ruleId 
+        WHERE (matchedRuleId IS NULL OR matchedRuleId = 0) AND address = :sender
+    """)
+    suspend fun tagAndArchiveBySender(ruleId: Long, sender: String): Int
+
+    @Query("""
+        UPDATE messages 
+        SET isArchived = 1, matchedRuleId = :ruleId 
+        WHERE (matchedRuleId IS NULL OR matchedRuleId = 0) AND address = :sender AND body LIKE '%' || :keyword || '%'
+    """)
+    suspend fun tagAndArchiveBySenderAndKeyword(ruleId: Long, sender: String, keyword: String): Int
+
     @Query("SELECT COUNT(*) FROM messages WHERE threadId = :threadId AND isRead = 0")
     fun getUnreadCountForThread(threadId: Long): Flow<Int>
 

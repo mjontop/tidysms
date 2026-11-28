@@ -47,6 +47,9 @@ fun LinearSmsNavGraph(
                 },
                 onNavigateToNewMessage = {
                     navController.navigate(Screen.NewMessage.route)
+                },
+                onNavigateToFilterRules = {
+                    navController.navigate(Screen.FilterRules.route)
                 }
             )
         }

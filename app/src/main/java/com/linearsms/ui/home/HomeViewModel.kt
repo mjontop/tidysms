@@ -3,18 +3,28 @@ package com.linearsms.ui.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.model.ConversationSummary
 import com.linearsms.data.model.SmsCategory
 import com.linearsms.data.repository.SmsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+sealed class SelectedFolder {
+    object Personal : SelectedFolder()
+    object Business : SelectedFolder()
+    object AllInbox : SelectedFolder()
+    data class Rule(val ruleId: Long, val ruleName: String) : SelectedFolder()
+}
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -29,15 +39,40 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    val personalConversations: StateFlow<List<ConversationSummary>> =
-        combine(repository.getConversationsByCategory(SmsCategory.PERSONAL), _searchQuery) { list, query ->
-            filterConversations(list, query)
-        }.onEach {
-            _isLoading.value = false
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _selectedFolder = MutableStateFlow<SelectedFolder>(SelectedFolder.Personal)
+    val selectedFolder: StateFlow<SelectedFolder> = _selectedFolder.asStateFlow()
 
-    val businessConversations: StateFlow<List<ConversationSummary>> =
-        combine(repository.getConversationsByCategory(SmsCategory.BUSINESS), _searchQuery) { list, query ->
+    // Active & all filter rules
+    val filterRules: StateFlow<List<FilterRuleEntity>> = repository.getAllFilterRules()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Raw folder streams for count badges
+    val rawPersonalConversations: StateFlow<List<ConversationSummary>> =
+        repository.getConversationsByCategory(SmsCategory.PERSONAL)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rawBusinessConversations: StateFlow<List<ConversationSummary>> =
+        repository.getConversationsByCategory(SmsCategory.BUSINESS)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val rawAllInboxConversations: StateFlow<List<ConversationSummary>> =
+        repository.getAllConversations()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Currently active conversations based on selected folder & search query
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val currentConversations: StateFlow<List<ConversationSummary>> =
+        combine(
+            _selectedFolder.flatMapLatest { folder ->
+                when (folder) {
+                    SelectedFolder.Personal -> repository.getConversationsByCategory(SmsCategory.PERSONAL)
+                    SelectedFolder.Business -> repository.getConversationsByCategory(SmsCategory.BUSINESS)
+                    SelectedFolder.AllInbox -> repository.getAllConversations()
+                    is SelectedFolder.Rule -> repository.getConversationsByRule(folder.ruleId)
+                }
+            },
+            _searchQuery
+        ) { list, query ->
             filterConversations(list, query)
         }.onEach {
             _isLoading.value = false
@@ -45,6 +80,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         checkAndSync()
+    }
+
+    fun selectFolder(folder: SelectedFolder) {
+        _selectedFolder.value = folder
     }
 
     private fun checkAndSync() {
@@ -57,7 +96,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _isSyncing.value = false
             } else {
                 // Messages already exist in Room: UI loads them immediately from disk!
-                // Run a quiet background sync with a small delay so SQLite is completely free for UI
                 _isLoading.value = false
                 delay(1200)
                 repository.syncMessages()

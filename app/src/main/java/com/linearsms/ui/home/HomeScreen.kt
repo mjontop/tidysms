@@ -1,10 +1,9 @@
 package com.linearsms.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,27 +18,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInbox
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,11 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.linearsms.data.local.entity.FilterRuleEntity
 import com.linearsms.data.model.ConversationSummary
+import com.linearsms.data.preferences.AppPreferences
+import com.linearsms.data.preferences.ThemeMode
 import com.linearsms.ui.components.ConversationItem
 import com.linearsms.ui.components.DefaultSmsBanner
 import com.linearsms.ui.components.LinearSearchBar
@@ -62,6 +78,7 @@ import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
 import com.linearsms.ui.theme.ObsidianBorderSubtle
 import com.linearsms.ui.theme.ObsidianCard
+import com.linearsms.ui.theme.ObsidianSurface
 import com.linearsms.ui.theme.PureBlack
 import com.linearsms.ui.theme.TextPrimary
 import com.linearsms.ui.theme.TextSecondary
@@ -76,222 +93,541 @@ fun HomeScreen(
     onNavigateToArchive: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToNewMessage: () -> Unit,
+    onNavigateToFilterRules: () -> Unit,
     viewModel: HomeViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+    val appPreferences = remember { AppPreferences.getInstance(context) }
+    val currentThemeMode by appPreferences.themeMode.collectAsState()
+
     val searchQuery by viewModel.searchQuery.collectAsState()
-    val personalList by viewModel.personalConversations.collectAsState()
-    val businessList by viewModel.businessConversations.collectAsState()
+    val selectedFolder by viewModel.selectedFolder.collectAsState()
+    val filterRules by viewModel.filterRules.collectAsState()
+    val currentConversations by viewModel.currentConversations.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
 
-    var isSearchActive by remember { mutableStateOf(false) }
+    val rawPersonalList by viewModel.rawPersonalConversations.collectAsState()
+    val rawBusinessList by viewModel.rawBusinessConversations.collectAsState()
+    val rawAllInboxList by viewModel.rawAllInboxConversations.collectAsState()
 
-    val tabs = remember { listOf("Personal", "Business") }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    var isSearchActive by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
 
-    Scaffold(
-        containerColor = PureBlack,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onNavigateToNewMessage,
-                containerColor = LinearAccent,
-                contentColor = PureBlack,
-                shape = CircleShape,
-                modifier = Modifier.padding(12.dp)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = ObsidianSurface,
+                drawerContentColor = TextPrimary,
+                modifier = Modifier.width(300.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "New Message",
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Minimalist Header Bar
-            if (!isSearchActive) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp)
                 ) {
-                    Text(
-                        text = "LinearSMS",
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // 1. Search Icon Button
-                    IconButton(
-                        onClick = { isSearchActive = true },
-                        modifier = Modifier.size(36.dp)
+                    // Drawer Header
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                        Text(
+                            text = "LinearSMS",
+                            color = TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Minimalist Local SMS",
+                            color = TextTertiary,
+                            fontSize = 12.sp
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    HorizontalDivider(color = ObsidianBorderSubtle, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    // 2. Archive Icon Button
-                    IconButton(
-                        onClick = onNavigateToArchive,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Archive,
-                            contentDescription = "Archive",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    // Section 1: Inboxes
+                    DrawerSectionHeader(title = "INBOXES")
 
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    // 3. Settings Icon Button
-                    IconButton(
-                        onClick = onNavigateToSettings,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            } else {
-                // Expanded Search Bar filling the full header width with inside cross icon & autofocus
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    LinearSearchBar(
-                        query = searchQuery,
-                        onQueryChange = viewModel::onSearchQueryChanged,
-                        onClose = {
-                            isSearchActive = false
-                            viewModel.onSearchQueryChanged("")
-                        },
-                        autoFocus = true
-                    )
-                }
-            }
-
-            // Default SMS App Banner (if not default)
-            if (!isDefaultSmsApp) {
-                DefaultSmsBanner(
-                    onSetDefaultClick = onRequestDefaultSms,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-            }
-
-            // 2-Tab Automated Segregation ("Personal" & "Business")
-            TabRow(
-                selectedTabIndex = pagerState.currentPage,
-                containerColor = PureBlack,
-                contentColor = TextPrimary,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
-                        height = 2.dp,
-                        color = LinearAccent
-                    )
-                },
-                divider = {
-                    HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
-                }
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    val selected = pagerState.currentPage == index
-                    val list = if (index == 0) personalList else businessList
-                    val total = list.size
-                    val unread = list.count { it.unreadCount > 0 }
-
-                    Tab(
-                        selected = selected,
+                    DrawerFolderItem(
+                        icon = Icons.Default.Person,
+                        label = "Personal",
+                        count = rawPersonalList.size,
+                        isSelected = selectedFolder is SelectedFolder.Personal,
                         onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = title,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) TextPrimary else TextTertiary
-                                )
-                                if (total > 0) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    val pillText = if (unread > 0) "$unread out of $total" else "$total"
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (unread > 0) LinearAccent.copy(alpha = 0.15f)
-                                                else if (selected) ObsidianCard
-                                                else PureBlack
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (unread > 0) LinearAccent.copy(alpha = 0.6f)
-                                                else ObsidianBorder,
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = pillText,
-                                            fontSize = 10.sp,
-                                            fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (unread > 0) LinearAccent else if (selected) TextSecondary else TextTertiary
-                                        )
-                                    }
+                            viewModel.selectFolder(SelectedFolder.Personal)
+                            coroutineScope.launch { drawerState.close() }
+                        }
+                    )
+
+                    DrawerFolderItem(
+                        icon = Icons.Default.BusinessCenter,
+                        label = "Business",
+                        count = rawBusinessList.size,
+                        isSelected = selectedFolder is SelectedFolder.Business,
+                        onClick = {
+                            viewModel.selectFolder(SelectedFolder.Business)
+                            coroutineScope.launch { drawerState.close() }
+                        }
+                    )
+
+                    DrawerFolderItem(
+                        icon = Icons.Default.AllInbox,
+                        label = "All Inbox",
+                        count = rawAllInboxList.size,
+                        isSelected = selectedFolder is SelectedFolder.AllInbox,
+                        onClick = {
+                            viewModel.selectFolder(SelectedFolder.AllInbox)
+                            coroutineScope.launch { drawerState.close() }
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = ObsidianBorderSubtle, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Section 2: Custom Silent Filters
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "SILENT FILTERS",
+                            color = TextTertiary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch { drawerState.close() }
+                                onNavigateToFilterRules()
+                            },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Manage Filters",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    if (filterRules.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ObsidianCard)
+                                .clickable {
+                                    coroutineScope.launch { drawerState.close() }
+                                    onNavigateToFilterRules()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "+ Create first silent rule",
+                                color = LinearAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else {
+                        filterRules.forEach { rule ->
+                            val isRuleSelected = selectedFolder is SelectedFolder.Rule &&
+                                    (selectedFolder as SelectedFolder.Rule).ruleId == rule.id
+                            DrawerRuleItem(
+                                rule = rule,
+                                isSelected = isRuleSelected,
+                                onClick = {
+                                    viewModel.selectFolder(SelectedFolder.Rule(rule.id, rule.name))
+                                    coroutineScope.launch { drawerState.close() }
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = ObsidianBorderSubtle, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Section 3: Navigation Tools (Archive & Settings moved here)
+                    DrawerSectionHeader(title = "MORE")
+
+                    DrawerFolderItem(
+                        icon = Icons.Default.Archive,
+                        label = "Archived Messages",
+                        count = null,
+                        isSelected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateToArchive()
+                        }
+                    )
+
+                    DrawerFolderItem(
+                        icon = Icons.Default.Settings,
+                        label = "Settings",
+                        count = null,
+                        isSelected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateToSettings()
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Theme Selector in Drawer
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Text(
+                            text = "THEME",
+                            color = TextTertiary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ObsidianCard)
+                                .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                .padding(4.dp)
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                val isChosen = currentThemeMode == mode
+                                val icon = when (mode) {
+                                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                                    ThemeMode.DARK -> Icons.Default.DarkMode
+                                    ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isChosen) LinearAccent else ObsidianCard)
+                                        .clickable { appPreferences.setThemeMode(mode) }
+                                        .padding(vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = mode.title,
+                                        tint = if (isChosen) PureBlack else TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            containerColor = PureBlack,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = onNavigateToNewMessage,
+                    containerColor = LinearAccent,
+                    contentColor = PureBlack,
+                    shape = CircleShape,
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "New Message",
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) {
+                // Minimalist Top App Bar (Hamburger + Dynamic Title + Search)
+                if (!isSearchActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        // 1. Hamburger Menu Button (opens side drawer)
+                        IconButton(
+                            onClick = { coroutineScope.launch { drawerState.open() } },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Open Navigation Menu",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
 
-            // Ultra-smooth HorizontalPager for swipe gestures
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = true,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                val conversations = if (page == 0) personalList else businessList
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        // 2. Dynamic Title based on selected folder/rule
+                        Column(modifier = Modifier.weight(1f)) {
+                            val title = when (val folder = selectedFolder) {
+                                SelectedFolder.Personal -> "Personal"
+                                SelectedFolder.Business -> "Business"
+                                SelectedFolder.AllInbox -> "All Inbox"
+                                is SelectedFolder.Rule -> folder.ruleName
+                            }
+                            Text(
+                                text = title,
+                                color = TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // 3. Search Icon Button
+                        IconButton(
+                            onClick = { isSearchActive = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                } else {
+                    // Expanded Search Bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        LinearSearchBar(
+                            query = searchQuery,
+                            onQueryChange = viewModel::onSearchQueryChanged,
+                            onClose = {
+                                isSearchActive = false
+                                viewModel.onSearchQueryChanged("")
+                            },
+                            autoFocus = true
+                        )
+                    }
+                }
+
+                // Default SMS App Banner (if not default)
+                if (!isDefaultSmsApp) {
+                    DefaultSmsBanner(
+                        onSetDefaultClick = onRequestDefaultSms,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                // Filter Active Chip Bar (if viewing a custom silent rule)
+                if (selectedFolder is SelectedFolder.Rule) {
+                    val activeRule = selectedFolder as SelectedFolder.Rule
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ObsidianCard)
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FilterList,
+                            contentDescription = null,
+                            tint = LinearAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Silenced messages for: ${activeRule.ruleName}",
+                            color = TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(
+                            onClick = { viewModel.selectFolder(SelectedFolder.Personal) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Exit filter",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                // Main Conversations Content List
+                val emptyMessage = when (val folder = selectedFolder) {
+                    SelectedFolder.Personal -> "No personal messages\nContacts and mobile numbers will appear here"
+                    SelectedFolder.Business -> "No business messages\nTRAI headers & service alerts will appear here"
+                    SelectedFolder.AllInbox -> "No messages found in your inbox"
+                    is SelectedFolder.Rule -> "No silenced messages for \"${folder.ruleName}\"\nMessages matching this filter rule will appear here"
+                }
+
                 ConversationListPage(
-                    conversations = conversations,
+                    conversations = currentConversations,
                     isLoading = isLoading,
-                    emptyMessage = if (page == 0) {
-                        "No personal messages\nContacts and mobile numbers will appear here"
-                    } else {
-                        "No business messages\nTRAI headers & service alerts will appear here"
-                    },
+                    emptyMessage = emptyMessage,
                     onItemClick = onNavigateToConversation
                 )
             }
         }
     }
+}
+
+@Composable
+private fun DrawerSectionHeader(title: String) {
+    Text(
+        text = title,
+        color = TextTertiary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.5.sp,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun DrawerFolderItem(
+    icon: ImageVector,
+    label: String,
+    count: Int?,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        icon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isSelected) LinearAccent else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        },
+        label = {
+            Text(
+                text = label,
+                fontSize = 13.5.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) TextPrimary else TextSecondary
+            )
+        },
+        badge = if (count != null && count > 0) {
+            {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) LinearAccent.copy(alpha = 0.15f) else ObsidianCard)
+                        .border(
+                            1.dp,
+                            if (isSelected) LinearAccent.copy(alpha = 0.6f) else ObsidianBorder,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "$count",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSelected) LinearAccent else TextTertiary
+                    )
+                }
+            }
+        } else null,
+        selected = isSelected,
+        onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = ObsidianCard,
+            unselectedContainerColor = ObsidianSurface
+        ),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun DrawerRuleItem(
+    rule: FilterRuleEntity,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        icon = {
+            Icon(
+                imageVector = Icons.Default.FilterList,
+                contentDescription = null,
+                tint = if (isSelected) LinearAccent else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        },
+        label = {
+            Column {
+                Text(
+                    text = rule.name,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) TextPrimary else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val pattern = rule.keywordPattern ?: rule.senderPattern
+                if (!pattern.isNullOrBlank()) {
+                    Text(
+                        text = "\"$pattern\"",
+                        fontSize = 10.5.sp,
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        selected = isSelected,
+        onClick = onClick,
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = ObsidianCard,
+            unselectedContainerColor = ObsidianSurface
+        ),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    )
 }
 
 @Composable

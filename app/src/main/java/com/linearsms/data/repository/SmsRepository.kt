@@ -28,27 +28,52 @@ class SmsRepository(private val context: Context) {
     private val simManager = SimManager(context)
     private val otpAutoDeleteManager = OtpAutoDeleteManager(context)
 
-    suspend fun syncMessages() = syncManager.syncFromTelephony()
+    suspend fun syncMessages(): Int {
+        val count = syncManager.syncFromTelephony()
+        runCatching {
+            val activeRules = filterRuleDao.getActiveRules()
+            for (rule in activeRules) {
+                applyRuleRetroactively(rule)
+            }
+        }
+        return count
+    }
 
     suspend fun getMessageCount(): Int = db.smsDao().getMessageCount()
 
     fun getConversationsByCategory(category: SmsCategory): Flow<List<ConversationSummary>> {
         return smsDao.getActiveConversationsByCategory(category).map { entities ->
-            entities.map { entity ->
-                val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
-                ConversationSummary(
-                    threadId = entity.threadId,
-                    senderAddress = entity.address,
-                    senderDisplayName = contactName,
-                    snippet = entity.body,
-                    timestamp = entity.date,
-                    unreadCount = if (entity.isRead) 0 else 1,
-                    category = entity.category,
-                    isArchived = entity.isArchived,
-                    containsOtp = !entity.extractedOtp.isNullOrBlank(),
-                    extractedOtp = entity.extractedOtp
-                )
-            }
+            mapToSummaries(entities)
+        }
+    }
+
+    fun getAllConversations(): Flow<List<ConversationSummary>> {
+        return smsDao.getAllConversations().map { entities ->
+            mapToSummaries(entities)
+        }
+    }
+
+    fun getConversationsByRule(ruleId: Long): Flow<List<ConversationSummary>> {
+        return smsDao.getConversationsByMatchedRule(ruleId).map { entities ->
+            mapToSummaries(entities)
+        }
+    }
+
+    private fun mapToSummaries(entities: List<SmsMessageEntity>): List<ConversationSummary> {
+        return entities.map { entity ->
+            val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
+            ConversationSummary(
+                threadId = entity.threadId,
+                senderAddress = entity.address,
+                senderDisplayName = contactName,
+                snippet = entity.body,
+                timestamp = entity.date,
+                unreadCount = if (entity.isRead) 0 else 1,
+                category = entity.category,
+                isArchived = entity.isArchived,
+                containsOtp = !entity.extractedOtp.isNullOrBlank(),
+                extractedOtp = entity.extractedOtp
+            )
         }
     }
 
@@ -120,9 +145,37 @@ class SmsRepository(private val context: Context) {
         return "Silent Rule ${maxNum + 1}"
     }
 
-    suspend fun addFilterRule(rule: FilterRuleEntity): Long = filterRuleDao.insertRule(rule)
+    suspend fun addFilterRule(rule: FilterRuleEntity): Long {
+        val ruleId = filterRuleDao.insertRule(rule)
+        applyRuleRetroactively(rule.copy(id = ruleId))
+        return ruleId
+    }
 
-    suspend fun addFilterRules(rules: List<FilterRuleEntity>): List<Long> = filterRuleDao.insertRules(rules)
+    suspend fun addFilterRules(rules: List<FilterRuleEntity>): List<Long> {
+        val ruleIds = filterRuleDao.insertRules(rules)
+        for ((index, id) in ruleIds.withIndex()) {
+            if (index < rules.size) {
+                applyRuleRetroactively(rules[index].copy(id = id))
+            }
+        }
+        return ruleIds
+    }
+
+    suspend fun applyRuleRetroactively(rule: FilterRuleEntity) {
+        val sender = rule.senderPattern?.trim()
+        val keyword = rule.keywordPattern?.trim()
+        when (rule.ruleType) {
+            com.linearsms.data.model.RuleType.KEYWORD_ONLY -> if (!keyword.isNullOrBlank()) {
+                smsDao.tagAndArchiveByKeyword(rule.id, keyword)
+            }
+            com.linearsms.data.model.RuleType.SENDER_ONLY -> if (!sender.isNullOrBlank()) {
+                smsDao.tagAndArchiveBySender(rule.id, sender)
+            }
+            com.linearsms.data.model.RuleType.SENDER_AND_KEYWORD -> if (!sender.isNullOrBlank() && !keyword.isNullOrBlank()) {
+                smsDao.tagAndArchiveBySenderAndKeyword(rule.id, sender, keyword)
+            }
+        }
+    }
 
     suspend fun deleteFilterRule(ruleId: Long) = filterRuleDao.deleteRuleById(ruleId)
 
