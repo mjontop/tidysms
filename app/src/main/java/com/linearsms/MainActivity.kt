@@ -66,8 +66,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appPreferences = remember { AppPreferences.getInstance(applicationContext) }
             val fontSize by appPreferences.fontSize.collectAsState()
+            val themeMode by appPreferences.themeMode.collectAsState()
 
-            LinearSmsTheme(fontSize = fontSize) {
+            LinearSmsTheme(
+                fontSize = fontSize,
+                themeMode = themeMode
+            ) {
                 val navController = rememberNavController()
                 LinearSmsNavGraph(
                     navController = navController,

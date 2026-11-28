@@ -66,8 +66,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import com.linearsms.data.preferences.AppFontSize
 import com.linearsms.data.preferences.AppPreferences
+import com.linearsms.data.preferences.ThemeMode
 import com.linearsms.data.repository.SmsRepository
 import com.linearsms.ui.components.GlobalSimSelectionDialog
 import com.linearsms.ui.theme.LinearAccent
@@ -93,6 +97,7 @@ fun SettingsScreen(
     val repository = remember { SmsRepository(context) }
     val appPreferences = remember { AppPreferences.getInstance(context) }
     val currentFontSize by appPreferences.fontSize.collectAsState()
+    val currentThemeMode by appPreferences.themeMode.collectAsState()
     val coroutineScope = rememberCoroutineScope()
     var isSyncing by remember { mutableStateOf(false) }
 
@@ -105,6 +110,7 @@ fun SettingsScreen(
     var otpDeleteHours by remember { mutableStateOf(repository.getOtpAutoDeleteHours()) }
     var showOtpDialog by remember { mutableStateOf(false) }
     var showFontSizeDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = PureBlack,
@@ -150,7 +156,32 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // 1. Font Size
+            // 1. App Theme (Light / Dark / System)
+            SettingsItemCard(
+                icon = when (currentThemeMode) {
+                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                    ThemeMode.DARK -> Icons.Default.DarkMode
+                    ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                },
+                title = "App Theme",
+                subtitle = currentThemeMode.title,
+                onClick = { showThemeDialog = true }
+            )
+
+            if (showThemeDialog) {
+                ThemeSelectionDialog(
+                    currentMode = currentThemeMode,
+                    onDismiss = { showThemeDialog = false },
+                    onSelectMode = { chosenMode ->
+                        appPreferences.setThemeMode(chosenMode)
+                        showThemeDialog = false
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 2. Font Size
             SettingsItemCard(
                 icon = Icons.Default.FormatSize,
                 title = "Font Size",
@@ -563,6 +594,62 @@ fun FontSizeSelectionDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = TextTertiary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ThemeSelectionDialog(
+    currentMode: ThemeMode,
+    onDismiss: () -> Unit,
+    onSelectMode: (ThemeMode) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianCard,
+        title = {
+            Text(
+                text = "Select Theme",
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEach { mode ->
+                    val isSelected = mode == currentMode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelectMode(mode) }
+                            .padding(vertical = 10.dp, horizontal = 4.dp)
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onSelectMode(mode) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = LinearAccent,
+                                unselectedColor = TextTertiary
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = mode.title,
+                            color = if (isSelected) TextPrimary else TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextSecondary, fontSize = 13.sp)
             }
         }
     )

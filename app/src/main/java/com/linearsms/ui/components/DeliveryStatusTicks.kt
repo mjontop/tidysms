@@ -24,6 +24,10 @@ fun DeliveryStatusTicks(
     status: MessageStatus,
     modifier: Modifier = Modifier
 ) {
+    val tertiaryColor = TextTertiary
+    val secondaryColor = TextSecondary
+    val dangerColor = DangerRed
+
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         when (status) {
             MessageStatus.PENDING -> {
@@ -33,21 +37,21 @@ fun DeliveryStatusTicks(
                     val center = Offset(size.width / 2f, size.height / 2f)
                     // Outer ring
                     drawCircle(
-                        color = TextTertiary,
+                        color = tertiaryColor,
                         radius = radius,
                         center = center,
                         style = Stroke(width = 1.3.dp.toPx())
                     )
                     // Clock hands
                     drawLine(
-                        color = TextTertiary,
+                        color = tertiaryColor,
                         start = center,
                         end = Offset(center.x, center.y - radius * 0.55f),
                         strokeWidth = 1.3.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = TextTertiary,
+                        color = tertiaryColor,
                         start = center,
                         end = Offset(center.x + radius * 0.45f, center.y),
                         strokeWidth = 1.3.dp.toPx(),
@@ -67,7 +71,7 @@ fun DeliveryStatusTicks(
                     }
                     drawPath(
                         path = path,
-                        color = TextSecondary,
+                        color = secondaryColor,
                         style = Stroke(
                             width = strokePx,
                             cap = StrokeCap.Round,
@@ -123,20 +127,20 @@ fun DeliveryStatusTicks(
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val radius = size.minDimension / 2.2f
                     drawCircle(
-                        color = DangerRed,
+                        color = dangerColor,
                         radius = radius,
                         center = center,
                         style = Stroke(width = 1.3.dp.toPx())
                     )
                     drawLine(
-                        color = DangerRed,
+                        color = dangerColor,
                         start = Offset(center.x, center.y - radius * 0.45f),
                         end = Offset(center.x, center.y + radius * 0.1f),
                         strokeWidth = 1.5.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawCircle(
-                        color = DangerRed,
+                        color = dangerColor,
                         radius = 1.dp.toPx(),
                         center = Offset(center.x, center.y + radius * 0.45f)
                     )
