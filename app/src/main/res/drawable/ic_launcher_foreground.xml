@@ -9,7 +9,7 @@
     <path
         android:fillColor="#5E6AD2"
         android:fillAlpha="0.30"
-        android:pathData="M38,34 L68,34 A8,8 0 0,1 76,42 L76,62 A8,8 0 0,1 68,70 L48,70 L34,78 C32.5,78.8 31,77.8 31,76 L31,42 A8,8 0 0,1 38,34 Z" />
+        android:pathData="M38,33 L68,33 A8,8 0 0,1 76,41 L76,61 A8,8 0 0,1 68,69 L48,69 L34,77 C32.5,77.8 31,76.8 31,75 L31,41 A8,8 0 0,1 38,33 Z" />
 
     <!-- Speech bubble body shell (Lighter rich obsidian slate with luminous border) -->
     <path
@@ -18,25 +18,30 @@
         android:strokeWidth="2.2"
         android:strokeLineJoin="round"
         android:strokeLineCap="round"
-        android:pathData="M39,33 L69,33 A7,7 0 0,1 76,40 L76,60 A7,7 0 0,1 69,67 L49,67 L34,76 C32.6,76.8 32,75.8 32,74.2 L32,40 A7,7 0 0,1 39,33 Z" />
+        android:pathData="M39,32 L69,32 A7,7 0 0,1 76,39 L76,61 A7,7 0 0,1 69,68 L49,68 L34,77 C32.6,77.8 32,76.8 32,75.2 L32,39 A7,7 0 0,1 39,32 Z" />
 
-    <!-- Top Text Track (High Contrast Crisp White #FFFFFF) -->
+    <!-- 1st Text Track (High Contrast Crisp White #FFFFFF) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M44,41 L64,41 A2,2 0 0,1 66,43 A2,2 0 0,1 64,45 L44,45 A2,2 0 0,1 42,43 A2,2 0 0,1 44,41 Z" />
+        android:pathData="M44,38 L64,38 A1.6,1.6 0 0,1 65.6,39.6 A1.6,1.6 0 0,1 64,41.2 L44,41.2 A1.6,1.6 0 0,1 42.4,39.6 A1.6,1.6 0 0,1 44,38 Z" />
 
-    <!-- Mid Text Track (Luminous Lavender Indigo #A5B4FC) -->
+    <!-- 2nd Text Track (Luminous Lavender #C7D2FE) -->
+    <path
+        android:fillColor="#C7D2FE"
+        android:pathData="M44,45 L58,45 A1.6,1.6 0 0,1 59.6,46.6 A1.6,1.6 0 0,1 58,48.2 L44,48.2 A1.6,1.6 0 0,1 42.4,46.6 A1.6,1.6 0 0,1 44,45 Z" />
+
+    <!-- 3rd Text Track (Linear Accent Lavender Indigo #A5B4FC) -->
     <path
         android:fillColor="#A5B4FC"
-        android:pathData="M44,49 L58,49 A2,2 0 0,1 60,51 A2,2 0 0,1 58,53 L44,53 A2,2 0 0,1 42,51 A2,2 0 0,1 44,49 Z" />
+        android:pathData="M44,52 L54,52 A1.6,1.6 0 0,1 55.6,53.6 A1.6,1.6 0 0,1 54,55.2 L44,55.2 A1.6,1.6 0 0,1 42.4,53.6 A1.6,1.6 0 0,1 44,52 Z" />
 
-    <!-- Bottom Status Track (Linear Accent Indigo #818CF8) -->
+    <!-- 4th Status Track (Linear Accent Indigo #818CF8) -->
     <path
         android:fillColor="#818CF8"
-        android:pathData="M44,57 L52,57 A1.8,1.8 0 0,1 53.8,58.8 A1.8,1.8 0 0,1 52,60.6 L44,60.6 A1.8,1.8 0 0,1 42.2,58.8 A1.8,1.8 0 0,1 44,57 Z" />
+        android:pathData="M44,59 L50,59 A1.5,1.5 0 0,1 51.5,60.5 A1.5,1.5 0 0,1 50,62 L44,62 A1.5,1.5 0 0,1 42.5,60.5 A1.5,1.5 0 0,1 44,59 Z" />
 
-    <!-- Status / Signal Beacon Dot (#6366F1) -->
+    <!-- 4th Line Status / Signal Beacon Dot (#818CF8) -->
     <path
-        android:fillColor="#6366F1"
-        android:pathData="M59,58.8 m -2.2,0 a 2.2,2.2 0 1,0 4.4,0 a 2.2,2.2 0 1,0 -4.4,0" />
+        android:fillColor="#818CF8"
+        android:pathData="M57,60.5 m -2.0,0 a 2.0,2.0 0 1,0 4.0,0 a 2.0,2.0 0 1,0 -4.0,0" />
 </vector>
