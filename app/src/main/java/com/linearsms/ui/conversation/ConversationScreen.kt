@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -160,19 +162,39 @@ fun ConversationScreen(
     var showChangeCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
     var isSimPanelOpen by remember { mutableStateOf(false) }
-    var keyboardHeightDp by remember { mutableStateOf(260.dp) }
+    val density = LocalDensity.current
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val imeBottom = WindowInsets.ime.getBottom(density)
+
+    val prefs = remember { context.getSharedPreferences("tidy_sms_ui", Context.MODE_PRIVATE) }
+    val savedKbHeightDp = remember {
+        val saved = prefs.getFloat("saved_kb_height_dp", 0f)
+        if (saved > 0f) saved.dp else 250.dp
+    }
+    var keyboardHeightDp by remember { mutableStateOf(savedKbHeightDp) }
+
+    // Dynamically and accurately capture keyboard height (excluding navigation bar padding already on the container)
+    if (imeBottom > navBottom) {
+        val actualKeyboardHeightPx = imeBottom - navBottom
+        val calculatedDp = with(density) { actualKeyboardHeightPx.toDp() }
+        if (calculatedDp in 160.dp..420.dp && calculatedDp != keyboardHeightDp) {
+            keyboardHeightDp = calculatedDp
+            prefs.edit().putFloat("saved_kb_height_dp", calculatedDp.value).apply()
+        }
+    }
+
+    // Automatically close SIM selector if keyboard appears so layout never pushes away
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > navBottom && isSimPanelOpen) {
+            isSimPanelOpen = false
+        }
+    }
+
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
 
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-
-    val density = LocalDensity.current
-    val imeBottom = WindowInsets.ime.getBottom(density)
-
-    if (imeBottom > 0) {
-        keyboardHeightDp = with(density) { imeBottom.toDp() }.coerceIn(220.dp, 360.dp)
-    }
 
     var activeMessageForToolbar by remember { mutableStateOf<SmsMessageEntity?>(null) }
 
@@ -482,6 +504,11 @@ fun ConversationScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(focusRequester)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused && isSimPanelOpen) {
+                                            isSimPanelOpen = false
+                                        }
+                                    }
                                     .clickable(
                                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                         indication = null
@@ -611,6 +638,20 @@ fun ConversationScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
+                // Clicking outside the SIM selector or action menu closes them
+                if (isSimPanelOpen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                isSimPanelOpen = false
+                            }
+                    )
+                }
+
                 if (messages.isEmpty()) {
                     Column(
                         modifier = Modifier
@@ -638,6 +679,16 @@ fun ConversationScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (isSimPanelOpen) isSimPanelOpen = false
+                            if (activeMessageForToolbar != null) {
+                                customToolbar.hide()
+                                activeMessageForToolbar = null
+                            }
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     itemsIndexed(
@@ -646,10 +697,15 @@ fun ConversationScreen(
                     ) { _, message ->
                         MessageBubble(
                             message = message,
-                            onMessageActive = { msg ->
-                                activeMessageForToolbar = msg
+                            onMessageClick = {
+                                if (isSimPanelOpen) isSimPanelOpen = false
+                                if (activeMessageForToolbar != null) {
+                                    customToolbar.hide()
+                                    activeMessageForToolbar = null
+                                }
                             },
                             onMessageLongClick = { msg ->
+                                if (isSimPanelOpen) isSimPanelOpen = false
                                 activeMessageForToolbar = msg
                             }
                         )
@@ -657,162 +713,160 @@ fun ConversationScreen(
                     }
                 }
 
-                // Floating horizontal action toolbar when user selects text or long presses a message
+                // Floating vertical action menu when user selects text or long presses a message
                 val isToolbarVisible = selectionRect != null || activeMessageForToolbar != null
                 if (isToolbarVisible) {
+                    // Full-screen transparent dismiss scrim on outside click
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .align(Alignment.TopCenter),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                customToolbar.hide()
+                                activeMessageForToolbar = null
+                            }
+                    )
+
+                    // Vertical, shortened menu card centered with generous side margins (never touching screen edges)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 16.dp, start = 28.dp, end = 28.dp),
+                        contentAlignment = Alignment.TopCenter
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = ObsidianCard,
-                            border = BorderStroke(1.dp, LinearAccent),
-                            shadowElevation = 8.dp
+                            border = BorderStroke(1.dp, LinearAccent.copy(alpha = 0.85f)),
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .widthIn(min = 200.dp, max = 240.dp)
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null
+                                ) { /* prevent click-through to background */ }
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            Column(
+                                modifier = Modifier.padding(vertical = 4.dp)
                             ) {
+                                // Header with Close button
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "MESSAGE ACTIONS",
+                                        color = TextTertiary,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            customToolbar.hide()
+                                            activeMessageForToolbar = null
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Close",
+                                            tint = TextTertiary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
+
                                 // 1. Copy message
-                                TextButton(
+                                VerticalMenuItem(
+                                    icon = Icons.Default.ContentCopy,
+                                    title = "Copy message",
+                                    tint = TextPrimary,
                                     onClick = {
                                         val body = activeMessageForToolbar?.body
                                         if (!body.isNullOrBlank()) {
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             clipboard.setPrimaryClip(ClipData.newPlainText("SMS Message", body))
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
                                             Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
                                         } else {
                                             onCopyAction?.invoke()
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
                                             Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
                                         }
+                                        customToolbar.hide()
+                                        activeMessageForToolbar = null
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Copy message", color = TextPrimary, fontSize = 12.sp)
-                                }
+                                )
+
+                                HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.35f), thickness = 0.5.dp)
 
                                 // 2. Copy selected text
-                                TextButton(
+                                VerticalMenuItem(
+                                    icon = Icons.Default.ContentCopy,
+                                    title = "Copy selected text",
+                                    tint = TextPrimary,
                                     onClick = {
                                         if (onCopyAction != null) {
                                             onCopyAction?.invoke()
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
                                             Toast.makeText(context, "Selected text copied", Toast.LENGTH_SHORT).show()
                                         } else {
                                             val body = activeMessageForToolbar?.body ?: ""
                                             if (body.isNotBlank()) {
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 clipboard.setPrimaryClip(ClipData.newPlainText("SMS Message", body))
-                                                customToolbar.hide()
-                                                activeMessageForToolbar = null
                                                 Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
                                             }
                                         }
+                                        customToolbar.hide()
+                                        activeMessageForToolbar = null
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Copy selected text", color = TextPrimary, fontSize = 12.sp)
-                                }
+                                )
+
+                                HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.35f), thickness = 0.5.dp)
 
                                 // 3. Select all
-                                TextButton(
+                                VerticalMenuItem(
+                                    icon = Icons.Default.SelectAll,
+                                    title = "Select all",
+                                    tint = TextPrimary,
                                     onClick = {
                                         onSelectAllAction?.invoke()
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SelectAll,
-                                        contentDescription = null,
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Select all", color = TextPrimary, fontSize = 12.sp)
-                                }
+                                )
+
+                                HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.35f), thickness = 0.5.dp)
 
                                 // 4. Silence phrase
-                                TextButton(
+                                VerticalMenuItem(
+                                    icon = Icons.Default.NotificationsOff,
+                                    title = "Silence phrase",
+                                    tint = LinearAccent,
+                                    isAccent = true,
                                     onClick = {
-                                        if (onCopyAction != null) {
+                                        val selectedText = if (onCopyAction != null) {
                                             onCopyAction?.invoke()
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             val clip = clipboard.primaryClip
-                                            val selectedText = if (clip != null && clip.itemCount > 0) {
-                                                clip.getItemAt(0).text?.toString() ?: ""
-                                            } else ""
-                                            val phraseToSilence = if (selectedText.isNotBlank()) selectedText else (activeMessageForToolbar?.body ?: "")
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
-                                            if (phraseToSilence.isNotBlank()) {
-                                                silencePhraseText = phraseToSilence
-                                                coroutineScope.launch {
-                                                    defaultRuleNameForDialog = viewModel.getNextRuleName()
-                                                    showSilenceDialog = true
-                                                }
-                                            }
-                                        } else {
-                                            val phraseToSilence = activeMessageForToolbar?.body ?: ""
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
-                                            if (phraseToSilence.isNotBlank()) {
-                                                silencePhraseText = phraseToSilence
-                                                coroutineScope.launch {
-                                                    defaultRuleNameForDialog = viewModel.getNextRuleName()
-                                                    showSilenceDialog = true
-                                                }
+                                            if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() ?: "" else ""
+                                        } else ""
+                                        val phraseToSilence = if (selectedText.isNotBlank()) selectedText else (activeMessageForToolbar?.body ?: "")
+                                        customToolbar.hide()
+                                        activeMessageForToolbar = null
+                                        if (phraseToSilence.isNotBlank()) {
+                                            silencePhraseText = phraseToSilence
+                                            coroutineScope.launch {
+                                                defaultRuleNameForDialog = viewModel.getNextRuleName()
+                                                showSilenceDialog = true
                                             }
                                         }
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsOff,
-                                        contentDescription = null,
-                                        tint = LinearAccent,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Silence phrase", color = LinearAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                // Close button
-                                IconButton(
-                                    onClick = {
-                                        customToolbar.hide()
-                                        activeMessageForToolbar = null
-                                    },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Close",
-                                        tint = TextTertiary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
+                                )
                             }
                         }
                     }
@@ -900,7 +954,7 @@ fun Modifier.bubbleBorder(
 @Composable
 private fun MessageBubble(
     message: SmsMessageEntity,
-    onMessageActive: (SmsMessageEntity) -> Unit,
+    onMessageClick: () -> Unit,
     onMessageLongClick: (SmsMessageEntity) -> Unit
 ) {
     val context = LocalContext.current
@@ -941,20 +995,9 @@ private fun MessageBubble(
                     shape = bubbleShape,
                     isDotted = isDotted
                 )
-                .pointerInput(message.id) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Press) {
-                                onMessageActive(message)
-                            }
-                        }
-                    }
-                }
                 .combinedClickable(
-                    onClick = { /* allow tap */ },
+                    onClick = onMessageClick,
                     onLongClick = {
-                        onMessageActive(message)
                         onMessageLongClick(message)
                     }
                 )
@@ -1291,6 +1334,37 @@ fun SimKeyboardSpacePanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VerticalMenuItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    tint: Color,
+    isAccent: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = title,
+            color = tint,
+            fontSize = 12.5.sp,
+            fontWeight = if (isAccent) FontWeight.SemiBold else FontWeight.Normal
+        )
     }
 }
 
