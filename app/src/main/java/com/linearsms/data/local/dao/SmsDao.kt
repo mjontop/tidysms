@@ -113,14 +113,23 @@ interface SmsDao {
     @Query("UPDATE messages SET isRead = 1 WHERE threadId = :threadId")
     suspend fun markThreadAsRead(threadId: Long)
 
+    @Query("UPDATE messages SET isRead = 1 WHERE threadId IN (:threadIds)")
+    suspend fun markThreadsAsRead(threadIds: List<Long>)
+
     @Query("UPDATE messages SET isArchived = :isArchived WHERE threadId = :threadId")
     suspend fun setThreadArchived(threadId: Long, isArchived: Boolean)
+
+    @Query("UPDATE messages SET isArchived = :isArchived WHERE threadId IN (:threadIds)")
+    suspend fun setThreadsArchived(threadIds: List<Long>, isArchived: Boolean)
 
     @Query("UPDATE messages SET status = :status WHERE id = :messageId")
     suspend fun updateMessageStatus(messageId: Long, status: MessageStatus)
 
     @Query("DELETE FROM messages WHERE threadId = :threadId")
     suspend fun deleteThread(threadId: Long)
+
+    @Query("DELETE FROM messages WHERE threadId IN (:threadIds)")
+    suspend fun deleteThreads(threadIds: List<Long>)
 
     @Query("SELECT telephonyId FROM messages WHERE telephonyId IS NOT NULL")
     suspend fun getAllImportedTelephonyIds(): List<Long>

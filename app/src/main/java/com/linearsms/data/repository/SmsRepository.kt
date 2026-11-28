@@ -16,6 +16,10 @@ import com.linearsms.data.telephony.SimManager
 import com.linearsms.data.telephony.SmsSender
 import com.linearsms.data.telephony.TelephonySyncManager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class SmsRepository(private val context: Context) {
@@ -27,6 +31,28 @@ class SmsRepository(private val context: Context) {
     private val smsSender = SmsSender(context)
     private val simManager = SimManager(context)
     private val otpAutoDeleteManager = OtpAutoDeleteManager(context)
+
+    private val pinnedPrefs = context.getSharedPreferences("pinned_threads_prefs", Context.MODE_PRIVATE)
+    private val _pinnedThreadIds = MutableStateFlow(loadPinnedThreadIds())
+    val pinnedThreadIds: StateFlow<Set<Long>> = _pinnedThreadIds.asStateFlow()
+
+    private fun loadPinnedThreadIds(): Set<Long> {
+        val raw = pinnedPrefs.getStringSet("pinned_thread_ids", emptySet()) ?: emptySet()
+        return raw.mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    fun getPinnedThreadIds(): Set<Long> = _pinnedThreadIds.value
+
+    fun setPinnedThreads(threadIds: Collection<Long>, pin: Boolean) {
+        val current = _pinnedThreadIds.value.toMutableSet()
+        if (pin) {
+            current.addAll(threadIds)
+        } else {
+            current.removeAll(threadIds.toSet())
+        }
+        pinnedPrefs.edit().putStringSet("pinned_thread_ids", current.map { it.toString() }.toSet()).apply()
+        _pinnedThreadIds.value = current
+    }
 
     suspend fun syncMessages(): Int {
         val count = syncManager.syncFromTelephony()
@@ -42,26 +68,32 @@ class SmsRepository(private val context: Context) {
     suspend fun getMessageCount(): Int = db.smsDao().getMessageCount()
 
     fun getConversationsByCategory(category: SmsCategory): Flow<List<ConversationSummary>> {
-        return smsDao.getActiveConversationsByCategory(category).map { entities ->
-            mapToSummaries(entities)
+        return combine(smsDao.getActiveConversationsByCategory(category), _pinnedThreadIds) { entities, pinned ->
+            mapToSummaries(entities, pinned)
         }
     }
 
     fun getAllConversations(): Flow<List<ConversationSummary>> {
-        return smsDao.getAllConversations().map { entities ->
-            mapToSummaries(entities)
+        return combine(smsDao.getAllConversations(), _pinnedThreadIds) { entities, pinned ->
+            mapToSummaries(entities, pinned)
         }
     }
 
     fun getConversationsByRule(ruleId: Long): Flow<List<ConversationSummary>> {
-        return smsDao.getConversationsByMatchedRule(ruleId).map { entities ->
-            mapToSummaries(entities)
+        return combine(smsDao.getConversationsByMatchedRule(ruleId), _pinnedThreadIds) { entities, pinned ->
+            mapToSummaries(entities, pinned)
         }
     }
 
-    private fun mapToSummaries(entities: List<SmsMessageEntity>): List<ConversationSummary> {
+    private fun mapToSummaries(
+        entities: List<SmsMessageEntity>,
+        pinnedSet: Set<Long> = getPinnedThreadIds(),
+        defaultIsArchived: Boolean? = null
+    ): List<ConversationSummary> {
         return entities.map { entity ->
-            val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
+            val contactDetails = ContactHelper.getContactDetails(context, entity.address)
+            val contactName = entity.contactName ?: contactDetails.name ?: entity.address
+            val isPinned = pinnedSet.contains(entity.threadId)
             ConversationSummary(
                 threadId = entity.threadId,
                 senderAddress = entity.address,
@@ -70,30 +102,18 @@ class SmsRepository(private val context: Context) {
                 timestamp = entity.date,
                 unreadCount = if (entity.isRead) 0 else 1,
                 category = entity.category,
-                isArchived = entity.isArchived,
+                isArchived = defaultIsArchived ?: entity.isArchived,
                 containsOtp = !entity.extractedOtp.isNullOrBlank(),
-                extractedOtp = entity.extractedOtp
+                extractedOtp = entity.extractedOtp,
+                photoUri = contactDetails.photoUri,
+                isPinned = isPinned
             )
-        }
+        }.sortedWith(compareByDescending<ConversationSummary> { it.isPinned }.thenByDescending { it.timestamp })
     }
 
     fun getArchivedConversations(): Flow<List<ConversationSummary>> {
-        return smsDao.getArchivedConversations().map { entities ->
-            entities.map { entity ->
-                val contactName = entity.contactName ?: ContactHelper.getCachedContactName(entity.address) ?: entity.address
-                ConversationSummary(
-                    threadId = entity.threadId,
-                    senderAddress = entity.address,
-                    senderDisplayName = contactName,
-                    snippet = entity.body,
-                    timestamp = entity.date,
-                    unreadCount = if (entity.isRead) 0 else 1,
-                    category = entity.category,
-                    isArchived = true,
-                    containsOtp = !entity.extractedOtp.isNullOrBlank(),
-                    extractedOtp = entity.extractedOtp
-                )
-            }
+        return combine(smsDao.getArchivedConversations(), _pinnedThreadIds) { entities, pinned ->
+            mapToSummaries(entities, pinned, defaultIsArchived = true)
         }
     }
 
@@ -105,12 +125,44 @@ class SmsRepository(private val context: Context) {
         smsDao.markThreadAsRead(threadId)
     }
 
+    suspend fun markThreadsAsRead(threadIds: List<Long>) {
+        if (threadIds.isNotEmpty()) {
+            smsDao.markThreadsAsRead(threadIds)
+        }
+    }
+
     suspend fun setThreadArchived(threadId: Long, isArchived: Boolean) {
         smsDao.setThreadArchived(threadId, isArchived)
     }
 
+    suspend fun archiveThreads(threadIds: List<Long>, isArchived: Boolean) {
+        if (threadIds.isNotEmpty()) {
+            smsDao.setThreadsArchived(threadIds, isArchived)
+        }
+    }
+
     suspend fun deleteThread(threadId: Long) {
         smsDao.deleteThread(threadId)
+        setPinnedThreads(listOf(threadId), false)
+    }
+
+    suspend fun deleteThreads(threadIds: List<Long>) {
+        if (threadIds.isNotEmpty()) {
+            smsDao.deleteThreads(threadIds)
+            setPinnedThreads(threadIds, false)
+        }
+    }
+
+    suspend fun silenceSenders(senders: List<String>) {
+        for (sender in senders.distinct()) {
+            val rule = FilterRuleEntity(
+                name = "Silence ${sender.take(12)}",
+                senderPattern = sender,
+                ruleType = com.linearsms.data.model.RuleType.SENDER_ONLY,
+                isEnabled = true
+            )
+            addFilterRule(rule)
+        }
     }
 
     suspend fun sendMessage(address: String, body: String, subscriptionId: Int? = null): Result<Long> {

@@ -10,5 +10,7 @@ data class ConversationSummary(
     val category: SmsCategory,
     val isArchived: Boolean,
     val containsOtp: Boolean = false,
-    val extractedOtp: String? = null
+    val extractedOtp: String? = null,
+    val photoUri: String? = null,
+    val isPinned: Boolean = false
 )

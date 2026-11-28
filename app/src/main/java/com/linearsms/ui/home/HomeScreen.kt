@@ -1,5 +1,6 @@
 package com.linearsms.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,16 +30,25 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,10 +59,12 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +125,14 @@ fun HomeScreen(
     var isSearchActive by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
+
+    val selectedThreadIds = remember { mutableStateListOf<Long>() }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedThreadIds.isNotEmpty()) {
+        selectedThreadIds.clear()
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -345,18 +365,20 @@ fun HomeScreen(
             containerColor = PureBlack,
             contentWindowInsets = WindowInsets.safeDrawing,
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = onNavigateToNewMessage,
-                    containerColor = LinearAccent,
-                    contentColor = PureBlack,
-                    shape = CircleShape,
-                    modifier = Modifier.padding(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "New Message",
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (selectedThreadIds.isEmpty()) {
+                    FloatingActionButton(
+                        onClick = onNavigateToNewMessage,
+                        containerColor = LinearAccent,
+                        contentColor = PureBlack,
+                        shape = CircleShape,
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "New Message",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         ) { paddingValues ->
@@ -365,8 +387,192 @@ fun HomeScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
-                // Minimalist Top App Bar (Hamburger + Dynamic Title + Search)
-                if (!isSearchActive) {
+                // Top App Bar: Either Contextual Multi-Selection Toolbar or Normal Toolbar
+                if (selectedThreadIds.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(ObsidianSurface)
+                            .padding(horizontal = 6.dp)
+                    ) {
+                        // Close (X) button to cancel selection
+                        IconButton(
+                            onClick = { selectedThreadIds.clear() },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear selection",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        // Selected count
+                        Text(
+                            text = "${selectedThreadIds.size} selected",
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Pin / Unpin button
+                        val anyPinned = currentConversations
+                            .filter { it.threadId in selectedThreadIds }
+                            .any { it.isPinned }
+                        IconButton(
+                            onClick = {
+                                viewModel.setPinned(selectedThreadIds.toList(), !anyPinned)
+                                selectedThreadIds.clear()
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = if (anyPinned) "Unpin" else "Pin",
+                                tint = if (anyPinned) LinearAccent else TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Select All button
+                        val allSelected = currentConversations.isNotEmpty() &&
+                                currentConversations.all { it.threadId in selectedThreadIds }
+                        IconButton(
+                            onClick = {
+                                if (allSelected) {
+                                    selectedThreadIds.clear()
+                                } else {
+                                    selectedThreadIds.clear()
+                                    selectedThreadIds.addAll(currentConversations.map { it.threadId })
+                                }
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SelectAll,
+                                contentDescription = "Select All",
+                                tint = if (allSelected) LinearAccent else TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Delete button
+                        IconButton(
+                            onClick = { showDeleteConfirmDialog = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // Three-dot overflow menu
+                        Box {
+                            IconButton(
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "More actions",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                modifier = Modifier
+                                    .background(ObsidianCard)
+                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Mark as read",
+                                            color = TextPrimary,
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.DoneAll,
+                                            contentDescription = null,
+                                            tint = LinearAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.markThreadsAsRead(selectedThreadIds.toList())
+                                        selectedThreadIds.clear()
+                                        showMoreMenu = false
+                                    }
+                                )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Archive",
+                                            color = TextPrimary,
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Archive,
+                                            contentDescription = null,
+                                            tint = LinearAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.archiveThreads(selectedThreadIds.toList(), true)
+                                        selectedThreadIds.clear()
+                                        showMoreMenu = false
+                                    }
+                                )
+
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Silence sender(s)",
+                                            color = TextPrimary,
+                                            fontSize = 13.5.sp
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.NotificationsOff,
+                                            contentDescription = null,
+                                            tint = LinearAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        val senders = currentConversations
+                                            .filter { it.threadId in selectedThreadIds }
+                                            .map { it.senderAddress }
+                                            .distinct()
+                                        viewModel.silenceSenders(senders)
+                                        selectedThreadIds.clear()
+                                        showMoreMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
+                } else if (!isSearchActive) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -504,9 +710,62 @@ fun HomeScreen(
                     conversations = currentConversations,
                     isLoading = isLoading,
                     emptyMessage = emptyMessage,
-                    onItemClick = onNavigateToConversation
+                    selectedThreadIds = selectedThreadIds,
+                    onItemClick = onNavigateToConversation,
+                    onItemToggleSelect = { threadId ->
+                        if (threadId in selectedThreadIds) {
+                            selectedThreadIds.remove(threadId)
+                        } else {
+                            selectedThreadIds.add(threadId)
+                        }
+                    }
                 )
             }
+        }
+
+        // Delete Confirmation Dialog
+        if (showDeleteConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirmDialog = false },
+                containerColor = ObsidianCard,
+                title = {
+                    Text(
+                        text = "Delete ${selectedThreadIds.size} conversation${if (selectedThreadIds.size > 1) "s" else ""}?",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                },
+                text = {
+                    Text(
+                        text = "These messages will be permanently deleted from your device.",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteThreads(selectedThreadIds.toList())
+                            selectedThreadIds.clear()
+                            showDeleteConfirmDialog = false
+                        }
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = androidx.compose.ui.graphics.Color(0xFFEF4444),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showDeleteConfirmDialog = false }
+                    ) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                }
+            )
         }
     }
 }
@@ -635,7 +894,9 @@ private fun ConversationListPage(
     conversations: List<ConversationSummary>,
     isLoading: Boolean,
     emptyMessage: String,
-    onItemClick: (Long, String) -> Unit
+    selectedThreadIds: List<Long>,
+    onItemClick: (Long, String) -> Unit,
+    onItemToggleSelect: (Long) -> Unit
 ) {
     if (isLoading && conversations.isEmpty()) {
         Box(
@@ -669,18 +930,27 @@ private fun ConversationListPage(
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             itemsIndexed(
                 items = conversations,
-                key = { index, item -> "${item.senderAddress}_$index" }
+                key = { index, item -> "${item.threadId}_${item.senderAddress}_$index" }
             ) { index, conversation ->
+                val isSelected = conversation.threadId in selectedThreadIds
                 ConversationItem(
                     conversation = conversation,
+                    isSelected = isSelected,
                     onClick = {
-                        onItemClick(conversation.threadId, conversation.senderAddress)
+                        if (selectedThreadIds.isNotEmpty()) {
+                            onItemToggleSelect(conversation.threadId)
+                        } else {
+                            onItemClick(conversation.threadId, conversation.senderAddress)
+                        }
+                    },
+                    onLongClick = {
+                        onItemToggleSelect(conversation.threadId)
                     }
                 )
                 if (index < conversations.size - 1) {
                     HorizontalDivider(
-                        color = ObsidianBorderSubtle,
-                        thickness = 0.5.dp,
+                        color = ObsidianBorder,
+                        thickness = 0.8.dp,
                         modifier = Modifier.padding(start = 68.dp)
                     )
                 }

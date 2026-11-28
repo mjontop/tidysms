@@ -106,8 +106,8 @@ fun ArchiveScreen(
                     )
                     if (index < archivedList.size - 1) {
                         HorizontalDivider(
-                            color = ObsidianBorderSubtle,
-                            thickness = 0.5.dp,
+                            color = ObsidianBorder,
+                            thickness = 0.8.dp,
                             modifier = Modifier.padding(start = 68.dp)
                         )
                     }

@@ -123,9 +123,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun archiveThreads(threadIds: List<Long>, isArchived: Boolean) {
+        viewModelScope.launch {
+            repository.archiveThreads(threadIds, isArchived)
+        }
+    }
+
     fun deleteThread(threadId: Long) {
         viewModelScope.launch {
             repository.deleteThread(threadId)
+        }
+    }
+
+    fun deleteThreads(threadIds: List<Long>) {
+        viewModelScope.launch {
+            repository.deleteThreads(threadIds)
+        }
+    }
+
+    fun markThreadsAsRead(threadIds: List<Long>) {
+        viewModelScope.launch {
+            repository.markThreadsAsRead(threadIds)
+        }
+    }
+
+    fun setPinned(threadIds: List<Long>, pin: Boolean) {
+        repository.setPinnedThreads(threadIds, pin)
+    }
+
+    fun silenceSenders(senders: List<String>) {
+        viewModelScope.launch {
+            repository.silenceSenders(senders)
         }
     }
 

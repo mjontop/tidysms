@@ -3,15 +3,21 @@ package com.linearsms.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,9 +28,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.PlatformTextStyle
@@ -230,46 +240,96 @@ fun getSenderInitial(displayName: String?, address: String): String {
     return "B"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConversationItem(
     conversation: ConversationSummary,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelected: Boolean = false
 ) {
     val context = LocalContext.current
     val isUnread = conversation.unreadCount > 0
+
+    val photoBitmap = remember(conversation.photoUri) {
+        if (!conversation.photoUri.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(conversation.photoUri)
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+    }
 
     Row(
         verticalAlignment = Alignment.Top,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .background(if (isSelected) LinearAccent.copy(alpha = 0.14f) else Color.Transparent)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Avatar Circle (40.dp, optically centered, bold initial)
+        // Avatar Circle (40.dp, optically centered, bold initial or contact photo or checkmark)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (isUnread) LinearAccent.copy(alpha = 0.12f) else ObsidianCard)
+                .background(
+                    when {
+                        isSelected -> LinearAccent
+                        isUnread -> LinearAccent.copy(alpha = 0.12f)
+                        else -> ObsidianCard
+                    }
+                )
                 .border(
                     1.dp,
-                    if (isUnread) LinearAccent.copy(alpha = 0.5f) else ObsidianBorder,
+                    when {
+                        isSelected -> LinearAccent
+                        isUnread -> LinearAccent.copy(alpha = 0.5f)
+                        else -> ObsidianBorder
+                    },
                     CircleShape
                 )
         ) {
-            val initial = getSenderInitial(conversation.senderDisplayName, conversation.senderAddress)
-            Text(
-                text = initial,
-                color = if (isUnread) LinearAccent else TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                style = TextStyle(
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    textAlign = TextAlign.Center
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = PureBlack,
+                    modifier = Modifier.size(20.dp)
                 )
-            )
+            } else if (photoBitmap != null) {
+                Image(
+                    bitmap = photoBitmap,
+                    contentDescription = conversation.senderDisplayName ?: conversation.senderAddress,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                )
+            } else {
+                val initial = getSenderInitial(conversation.senderDisplayName, conversation.senderAddress)
+                Text(
+                    text = initial,
+                    color = if (isUnread) LinearAccent else TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    style = TextStyle(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -282,15 +342,28 @@ fun ConversationItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = conversation.senderDisplayName?.ifBlank { null } ?: conversation.senderAddress,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    if (conversation.isPinned) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = LinearAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = conversation.senderDisplayName?.ifBlank { null } ?: conversation.senderAddress,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = formatTimestamp(conversation.timestamp),
