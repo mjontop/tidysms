@@ -1,4 +1,4 @@
-# LinearSMS
+# Tidy SMS
 
 A minimalist, local-first Android SMS client engineered as a modern replacement for the retiring Microsoft SMS Organizer. Built with Kotlin and Jetpack Compose, it combines a high-contrast, dark-mode Linear-inspired UI with automated inbox segregation and granular, silent filtering rules.
 

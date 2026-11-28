@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">LinearSMS</string>
+    <string name="app_name">Tidy SMS</string>
     <string name="tab_personal">Personal</string>
     <string name="tab_business">Business / All</string>
     <string name="archive_title">Archived</string>

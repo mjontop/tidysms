@@ -2,6 +2,10 @@ package com.linearsms.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.linearsms.ui.components.TidySplashScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,6 +131,7 @@ fun HomeScreen(
     val filterRules by viewModel.filterRules.collectAsState()
     val currentConversations by viewModel.currentConversations.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isSplashVisible by viewModel.isSplashVisible.collectAsState()
 
     val rawPersonalList by viewModel.rawPersonalConversations.collectAsState()
     val rawBankingList by viewModel.rawBankingConversations.collectAsState()
@@ -153,7 +158,8 @@ fun HomeScreen(
         selectedThreadIds.clear()
     }
 
-    ModalNavigationDrawer(
+    Box(modifier = Modifier.fillMaxSize()) {
+        ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
@@ -174,7 +180,7 @@ fun HomeScreen(
                             .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Text(
-                            text = "LinearSMS",
+                            text = "Tidy SMS",
                             color = TextPrimary,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
@@ -983,6 +989,16 @@ fun HomeScreen(
             )
         }
     }
+
+    // Full-Screen Shimmer Splash Screen on initial launch
+    AnimatedVisibility(
+        visible = isSplashVisible,
+        enter = fadeIn(),
+        exit = fadeOut(animationSpec = tween(400))
+    ) {
+        TidySplashScreen()
+    }
+}
 }
 
 @Composable

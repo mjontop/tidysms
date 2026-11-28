@@ -5,37 +5,38 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Speech bubble body shell (Obsidian with crisp border) -->
-    <path
-        android:fillColor="#14141A"
-        android:strokeColor="#2E2E3A"
-        android:strokeWidth="1.2"
-        android:pathData="M34,30 C34,26.7 36.7,24 40,24 L68,24 C71.3,24 74,26.7 74,30 L74,58 C74,61.3 71.3,64 68,64 L50,64 L38,74 C36.2,75.5 34,74.2 34,72 Z" />
-
-    <!-- Linear Accent Top-Right Arc -->
-    <path
-        android:strokeColor="#5E6AD2"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:pathData="M66,24 C70.5,24 74,27.5 74,32" />
-
-    <!-- Top Text Track (Pure White #F4F4F5) -->
-    <path
-        android:fillColor="#F4F4F5"
-        android:pathData="M42,34 L64,34 A2,2 0 0,1 66,36 A2,2 0 0,1 64,38 L42,38 A2,2 0 0,1 40,36 A2,2 0 0,1 42,34 Z" />
-
-    <!-- Mid Text Track (Linear Indigo #5E6AD2) -->
+    <!-- Ambient luminous soft shadow behind bubble -->
     <path
         android:fillColor="#5E6AD2"
-        android:pathData="M42,42 L58,42 A2,2 0 0,1 60,44 A2,2 0 0,1 58,46 L42,46 A2,2 0 0,1 40,44 A2,2 0 0,1 42,42 Z" />
+        android:fillAlpha="0.30"
+        android:pathData="M38,34 L68,34 A8,8 0 0,1 76,42 L76,62 A8,8 0 0,1 68,70 L48,70 L34,78 C32.5,78.8 31,77.8 31,76 L31,42 A8,8 0 0,1 38,34 Z" />
 
-    <!-- Bottom Status Track (Subtle Border Color #272733) -->
+    <!-- Speech bubble body shell (Lighter rich obsidian slate with luminous border) -->
     <path
-        android:fillColor="#272733"
-        android:pathData="M42,50 L50,50 A2,2 0 0,1 52,52 A2,2 0 0,1 50,54 L42,54 A2,2 0 0,1 40,52 A2,2 0 0,1 42,50 Z" />
+        android:fillColor="#1F222E"
+        android:strokeColor="#7480EC"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M39,33 L69,33 A7,7 0 0,1 76,40 L76,60 A7,7 0 0,1 69,67 L49,67 L34,76 C32.6,76.8 32,75.8 32,74.2 L32,40 A7,7 0 0,1 39,33 Z" />
 
-    <!-- Status / OTP Beacon Dot (#818CF8) -->
+    <!-- Top Text Track (High Contrast Crisp White #FFFFFF) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,41 L64,41 A2,2 0 0,1 66,43 A2,2 0 0,1 64,45 L44,45 A2,2 0 0,1 42,43 A2,2 0 0,1 44,41 Z" />
+
+    <!-- Mid Text Track (Luminous Lavender Indigo #A5B4FC) -->
+    <path
+        android:fillColor="#A5B4FC"
+        android:pathData="M44,49 L58,49 A2,2 0 0,1 60,51 A2,2 0 0,1 58,53 L44,53 A2,2 0 0,1 42,51 A2,2 0 0,1 44,49 Z" />
+
+    <!-- Bottom Status Track (Linear Accent Indigo #818CF8) -->
     <path
         android:fillColor="#818CF8"
-        android:pathData="M56,52 m -2,0 a 2,2 0 1,0 4,0 a 2,2 0 1,0 -4,0" />
+        android:pathData="M44,57 L52,57 A1.8,1.8 0 0,1 53.8,58.8 A1.8,1.8 0 0,1 52,60.6 L44,60.6 A1.8,1.8 0 0,1 42.2,58.8 A1.8,1.8 0 0,1 44,57 Z" />
+
+    <!-- Status / Signal Beacon Dot (#6366F1) -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M59,58.8 m -2.2,0 a 2.2,2.2 0 1,0 4.4,0 a 2.2,2.2 0 1,0 -4.4,0" />
 </vector>

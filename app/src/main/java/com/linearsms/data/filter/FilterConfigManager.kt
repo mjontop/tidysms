@@ -13,7 +13,7 @@ import java.io.InputStreamReader
 object FilterConfigManager {
 
     private const val VERSION = 1
-    private const val APP_IDENTIFIER = "LinearSMS"
+    private const val APP_IDENTIFIER = "TidySMS"
 
     fun exportToJson(rules: List<FilterRuleEntity>): String {
         val root = JSONObject()
@@ -140,7 +140,7 @@ object FilterConfigManager {
     fun createShareIntent(jsonString: String): Intent {
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "LinearSMS Filter Rules Backup")
+            putExtra(Intent.EXTRA_SUBJECT, "Tidy SMS Filter Rules Backup")
             putExtra(Intent.EXTRA_TEXT, jsonString)
         }
     }

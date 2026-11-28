@@ -41,6 +41,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isSplashVisible = MutableStateFlow(true)
+    val isSplashVisible: StateFlow<Boolean> = _isSplashVisible.asStateFlow()
+
     private val _selectedFolder = MutableStateFlow<SelectedFolder>(SelectedFolder.Personal)
     val selectedFolder: StateFlow<SelectedFolder> = _selectedFolder.asStateFlow()
 
@@ -142,6 +145,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun checkAndSync() {
         viewModelScope.launch {
+            val startTime = System.currentTimeMillis()
             val messageCount = repository.getMessageCount()
             if (messageCount == 0) {
                 // First launch: no messages yet, run full initial sync
@@ -149,11 +153,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 repository.syncMessages()
                 _isSyncing.value = false
             } else {
-                // Messages already exist in Room: UI loads them immediately from disk!
-                _isLoading.value = false
-                delay(1200)
-                repository.syncMessages()
+                // Messages already exist in Room: schedule background sync
+                launch {
+                    delay(1200)
+                    repository.syncMessages()
+                }
             }
+            // Ensure professional minimum splash display duration so shimmer runs smoothly and data is populated
+            val elapsed = System.currentTimeMillis() - startTime
+            val minSplashMs = 900L
+            if (elapsed < minSplashMs) {
+                delay(minSplashMs - elapsed)
+            }
+            _isLoading.value = false
+            _isSplashVisible.value = false
         }
     }
 

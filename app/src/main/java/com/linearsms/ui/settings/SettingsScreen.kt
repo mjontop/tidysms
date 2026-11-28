@@ -445,7 +445,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = "LinearSMS v1.0.0",
+                            text = "Tidy SMS v1.0.0",
                             color = TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
@@ -570,7 +570,7 @@ fun FontSizeSelectionDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Sample message preview in LinearSMS",
+                                text = "Sample message preview in Tidy SMS",
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )

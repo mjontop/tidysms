@@ -411,7 +411,7 @@ fun FilterRulesScreen(
                                 .clickable {
                                     showExportOptionsDialog = false
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("LinearSMS Rules", pendingExportJson))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Tidy SMS Rules", pendingExportJson))
                                     Toast.makeText(context, "Copied JSON to clipboard", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
