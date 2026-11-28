@@ -57,7 +57,8 @@ import com.linearsms.ui.theme.TextTertiary
 fun SimCardIcon(
     simNumber: Int,
     modifier: Modifier = Modifier,
-    accentColor: Color = LinearAccent
+    accentColor: Color = LinearAccent,
+    textColor: Color = TextPrimary
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -92,7 +93,7 @@ fun SimCardIcon(
 
         Text(
             text = "$simNumber",
-            color = Color.White,
+            color = textColor,
             fontSize = 9.sp,
             fontWeight = FontWeight.ExtraBold,
             style = TextStyle(
@@ -188,7 +189,7 @@ fun SimSelectionDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isChecked) ObsidianCard else PureBlack)
+                            .background(if (isChecked) LinearAccent.copy(alpha = 0.12f) else ObsidianCard)
                             .border(1.dp, if (isChecked) LinearAccent else ObsidianBorder, RoundedCornerShape(8.dp))
                             .clickable { selected = sim }
                             .padding(horizontal = 12.dp, vertical = 10.dp)

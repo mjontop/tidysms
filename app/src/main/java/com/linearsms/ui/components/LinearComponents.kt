@@ -234,21 +234,25 @@ fun DefaultSmsBanner(
 fun getSenderInitial(displayName: String?, address: String): String {
     val cleanName = displayName?.trim()?.ifBlank { null }
     val cleanAddress = address.trim().ifBlank { null }
-    val source = cleanName ?: cleanAddress ?: ""
 
-    // First letter always (A-Z)
-    val firstLetter = source.firstOrNull { it.isLetter() }
-    if (firstLetter != null) {
-        return firstLetter.uppercaseChar().toString()
+    // If contact display name exists and has letters
+    if (cleanName != null && cleanName != cleanAddress) {
+        val firstLetter = cleanName.firstOrNull { it.isLetter() }
+        if (firstLetter != null) {
+            return firstLetter.uppercaseChar().toString()
+        }
     }
 
-    // If numeric sender, return first digit
-    val firstDigit = source.firstOrNull { it.isDigit() }
-    if (firstDigit != null) {
-        return firstDigit.toString()
+    // If address/sender has letters (e.g. institutional sender ID like HDFCBK)
+    if (cleanAddress != null) {
+        val firstLetter = cleanAddress.firstOrNull { it.isLetter() }
+        if (firstLetter != null) {
+            return firstLetter.uppercaseChar().toString()
+        }
     }
 
-    return "B"
+    // Unsaved numeric phone numbers without alphabets -> return '#' instead of digits
+    return "#"
 }
 
 @OptIn(ExperimentalFoundationApi::class)

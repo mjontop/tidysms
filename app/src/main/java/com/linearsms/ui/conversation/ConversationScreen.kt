@@ -3,9 +3,16 @@ package com.linearsms.ui.conversation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,14 +88,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +116,7 @@ import com.linearsms.ui.components.DeliveryStatusTicks
 import com.linearsms.ui.components.SimCardIcon
 import com.linearsms.ui.components.SimSelectorChip
 import com.linearsms.ui.components.formatTimestamp
+import com.linearsms.ui.components.getSenderInitial
 import com.linearsms.ui.theme.DangerRed
 import com.linearsms.ui.theme.LinearAccent
 import com.linearsms.ui.theme.ObsidianBorder
@@ -141,12 +154,24 @@ fun ConversationScreen(
 
     var showChangeCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
-    var showSimAttachmentSheet by remember { mutableStateOf(false) }
+    var isSimPanelOpen by remember { mutableStateOf(false) }
+    var keyboardHeightDp by remember { mutableStateOf(260.dp) }
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
 
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     val density = LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
+
+    if (imeBottom > 0) {
+        keyboardHeightDp = with(density) { imeBottom.toDp() }.coerceIn(220.dp, 360.dp)
+    }
+
+    BackHandler(enabled = isSimPanelOpen) {
+        isSimPanelOpen = false
+    }
 
     // Text selection toolbar states
     var selectionRect by remember { mutableStateOf<Rect?>(null) }
@@ -176,11 +201,14 @@ fun ConversationScreen(
     // Message context options sheet
     var selectedMessageForOptions by remember { mutableStateOf<SmsMessageEntity?>(null) }
 
-    // Initial scroll to bottom
+    // Initial scroll to bottom and auto-focus message input + open keyboard
     LaunchedEffect(Unit) {
         if (messages.isNotEmpty()) {
             listState.scrollToItem(messages.size - 1)
         }
+        kotlinx.coroutines.delay(200)
+        focusRequester.requestFocus()
+        keyboardController?.show()
     }
 
     // Auto-scroll to bottom on new message or when keyboard opens/closes
@@ -198,53 +226,83 @@ fun ConversationScreen(
                 Column {
                     TopAppBar(
                         title = {
-                            Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val contactDetails = remember(address) {
+                                    com.linearsms.data.telephony.ContactHelper.getContactDetails(context, address)
+                                }
+                                val contactPhotoBitmap = remember(contactDetails.photoUri) {
+                                    if (!contactDetails.photoUri.isNullOrBlank()) {
+                                        try {
+                                            val uri = Uri.parse(contactDetails.photoUri)
+                                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                                            }
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                    } else null
+                                }
                                 val contactName = messages.firstOrNull()?.contactName
-                                    ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, address)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = contactName ?: address,
-                                        color = TextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    if (isSenderSilenced) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Icon(
-                                            imageVector = Icons.Default.NotificationsOff,
-                                            contentDescription = "Sender Silenced",
-                                            tint = LinearAccent,
-                                            modifier = Modifier.size(14.dp)
+                                    ?: contactDetails.name ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, address)
+
+                                // Contact DP (Avatar)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(ObsidianCard)
+                                        .border(1.dp, ObsidianBorder, CircleShape)
+                                ) {
+                                    if (contactPhotoBitmap != null) {
+                                        Image(
+                                            bitmap = contactPhotoBitmap,
+                                            contentDescription = contactName ?: address,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                        )
+                                    } else {
+                                        val initial = getSenderInitial(contactName, address)
+                                        Text(
+                                            text = initial,
+                                            color = TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
-                                    currentCategoryEntity?.let { cat ->
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(ObsidianCard)
-                                                .border(0.8.dp, ObsidianBorder, RoundedCornerShape(6.dp))
-                                                .clickable { showChangeCategoryDialog = true }
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(text = cat.emoji, fontSize = 11.sp)
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = cat.name,
-                                                color = TextSecondary,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Medium
+                                }
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = contactName ?: address,
+                                            color = TextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isSenderSilenced) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(
+                                                imageVector = Icons.Default.NotificationsOff,
+                                                contentDescription = "Sender Silenced",
+                                                tint = LinearAccent,
+                                                modifier = Modifier.size(14.dp)
                                             )
                                         }
                                     }
-                                }
-                                if (contactName != null && !contactName.equals(address, ignoreCase = true)) {
-                                    Text(
-                                        text = address,
-                                        color = TextTertiary,
-                                        fontSize = 11.sp
-                                    )
+                                    if (contactName != null && !contactName.equals(address, ignoreCase = true)) {
+                                        Text(
+                                            text = address,
+                                            color = TextTertiary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -386,6 +444,18 @@ fun ConversationScreen(
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(ObsidianCard)
                                 .border(1.dp, ObsidianBorder, RoundedCornerShape(26.dp))
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (isSimPanelOpen) {
+                                        isSimPanelOpen = false
+                                        coroutineScope.launch {
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
+                                        }
+                                    }
+                                }
                                 .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
                         ) {
                             // Message input field
@@ -401,6 +471,16 @@ fun ConversationScreen(
                                 maxLines = 5,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .focusRequester(focusRequester)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (isSimPanelOpen) {
+                                            isSimPanelOpen = false
+                                            keyboardController?.show()
+                                        }
+                                    }
                                     .padding(vertical = 10.dp),
                                 decorationBox = { innerTextField ->
                                     if (inputText.isEmpty()) {
@@ -414,27 +494,41 @@ fun ConversationScreen(
                                 }
                             )
 
-                            // Attachment Icon (SIM Selector)
+                            // SIM Selector Button (replaces attachment icon)
+                            val simNum = selectedSim?.displayNumber ?: 1
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
-                                    .clickable { showSimAttachmentSheet = true }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    .background(if (isSimPanelOpen) LinearAccent.copy(alpha = 0.15f) else Color.Transparent)
+                                    .clickable {
+                                        if (isSimPanelOpen) {
+                                            isSimPanelOpen = false
+                                            coroutineScope.launch {
+                                                focusRequester.requestFocus()
+                                                keyboardController?.show()
+                                            }
+                                        } else {
+                                            keyboardController?.hide()
+                                            isSimPanelOpen = true
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                             ) {
-                                selectedSim?.let { sim ->
-                                    SimCardIcon(
-                                        simNumber = sim.displayNumber,
-                                        accentColor = if (availableSims.size > 1) LinearAccent else TextTertiary
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-                                Icon(
-                                    imageVector = Icons.Default.AttachFile,
-                                    contentDescription = "Select SIM",
-                                    tint = if (availableSims.size > 1) LinearAccent else TextSecondary,
-                                    modifier = Modifier.size(20.dp)
+                                SimCardIcon(
+                                    simNumber = simNum,
+                                    accentColor = if (availableSims.size > 1) LinearAccent else TextTertiary,
+                                    textColor = TextPrimary
                                 )
+                                if (availableSims.size > 1) {
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "SIM $simNum",
+                                        color = if (isSimPanelOpen) LinearAccent else TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 
@@ -450,6 +544,7 @@ fun ConversationScreen(
                                 .background(if (canSend) LinearAccent else ObsidianCard)
                                 .border(1.dp, if (canSend) LinearAccent else ObsidianBorder, CircleShape)
                                 .clickable(enabled = canSend) {
+                                    if (isSimPanelOpen) isSimPanelOpen = false
                                     viewModel.sendMessage()
                                 }
                         ) {
@@ -468,6 +563,35 @@ fun ConversationScreen(
                                 )
                             }
                         }
+                    }
+
+                    // 3. SIM selector in keyboard space
+                    AnimatedVisibility(
+                        visible = isSimPanelOpen,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        SimKeyboardSpacePanel(
+                            availableSims = availableSims,
+                            selectedSim = selectedSim,
+                            panelHeight = keyboardHeightDp,
+                            onSimSelected = { sim ->
+                                viewModel.onSimSelected(sim)
+                                isSimPanelOpen = false
+                                coroutineScope.launch {
+                                    kotlinx.coroutines.delay(100)
+                                    focusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
+                            },
+                            onClose = {
+                                isSimPanelOpen = false
+                                coroutineScope.launch {
+                                    focusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -684,17 +808,6 @@ fun ConversationScreen(
                         viewModel.createCategory(name, emoji)
                         showCreateCategoryDialog = false
                     }
-                )
-            }
-
-            if (showSimAttachmentSheet) {
-                WhatsAppSimAttachmentSheet(
-                    availableSims = availableSims,
-                    selectedSim = selectedSim,
-                    onSimSelected = { sim ->
-                        viewModel.onSimSelected(sim)
-                    },
-                    onDismiss = { showSimAttachmentSheet = false }
                 )
             }
         }
@@ -1070,138 +1183,139 @@ fun MessageOptionsDialog(
 }
 
 @Composable
-fun WhatsAppSimAttachmentSheet(
+fun SimKeyboardSpacePanel(
     availableSims: List<SimCardInfo>,
     selectedSim: SimCardInfo?,
+    panelHeight: Dp,
     onSimSelected: (SimCardInfo) -> Unit,
-    onDismiss: () -> Unit
+    onClose: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ObsidianSurface,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(panelHeight)
+            .background(ObsidianSurface)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "SELECT SIM FOR SMS",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.weight(1f)
+            )
+
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(28.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.AttachFile,
-                    contentDescription = null,
-                    tint = LinearAccent,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = TextTertiary,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Select SIM for SMS",
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = TextTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
             }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Tap a SIM card to send messages from:",
-                    color = TextSecondary,
-                    fontSize = 12.5.sp
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+        }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Sim Options
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            availableSims.forEach { sim ->
+                val isSelected = selectedSim?.subscriptionId == sim.subscriptionId
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) LinearAccent.copy(alpha = 0.12f) else ObsidianCard)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) LinearAccent else ObsidianBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSimSelected(sim) }
+                        .padding(vertical = 16.dp, horizontal = 10.dp)
                 ) {
-                    availableSims.forEach { sim ->
-                        val isSelected = selectedSim?.subscriptionId == sim.subscriptionId
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) ObsidianCard else PureBlack)
-                                .border(
-                                    1.dp,
-                                    if (isSelected) LinearAccent else ObsidianBorder,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    onSimSelected(sim)
-                                    onDismiss()
-                                }
-                                .padding(vertical = 14.dp, horizontal = 8.dp)
-                        ) {
-                            // Circular icon container (WhatsApp attachment style)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) LinearAccent.copy(alpha = 0.2f) else ObsidianSurface)
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) LinearAccent else ObsidianBorder,
-                                        CircleShape
-                                    )
-                            ) {
-                                SimCardIcon(
-                                    simNumber = sim.displayNumber,
-                                    accentColor = if (isSelected) LinearAccent else TextSecondary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = "SIM ${sim.displayNumber}",
-                                color = if (isSelected) LinearAccent else TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) LinearAccent.copy(alpha = 0.2f) else ObsidianSurface)
+                            .border(
+                                1.dp,
+                                if (isSelected) LinearAccent else ObsidianBorder,
+                                CircleShape
                             )
+                    ) {
+                        SimCardIcon(
+                            simNumber = sim.displayNumber,
+                            accentColor = if (isSelected) LinearAccent else TextSecondary,
+                            textColor = TextPrimary
+                        )
+                    }
 
-                            if (sim.displayName.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = sim.displayName,
-                                    color = TextSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Active",
-                                    color = LinearAccent,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(LinearAccent.copy(alpha = 0.15f))
-                                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
+                    Text(
+                        text = "SIM ${sim.displayNumber}",
+                        color = if (isSelected) LinearAccent else TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (sim.displayName.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = sim.displayName,
+                            color = TextSecondary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (isSelected) {
+                        Text(
+                            text = "ACTIVE",
+                            color = LinearAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(LinearAccent.copy(alpha = 0.18f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "TAP TO USE",
+                            color = TextTertiary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {}
-    )
+        }
+    }
 }
 
