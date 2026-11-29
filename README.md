@@ -123,6 +123,15 @@ com.linearsms
 5. **Set as Default SMS App:**
    On initial launch, tap **Set as Default** when prompted by Android to enable real-time SMS delivery, background rule evaluation, and sending capabilities.
 
+### 🤖 GitHub Actions Release (Manual Trigger)
+
+You can build and publish a release APK directly from the GitHub web interface:
+1. Navigate to the **Actions** tab on your GitHub repository.
+2. In the left sidebar, click **Build & Publish Release APK**.
+3. Click the **Run workflow** dropdown on the right.
+4. Enter the **Release Tag** (e.g., `v1.0.0`), **Release Title**, and optional changelog notes.
+5. Click **Run workflow**. The CI will compile the project, generate `tidysms-1.0.0.apk`, and publish it directly to your repository's **Releases** section.
+
 ---
 
 ## 📋 Android Permissions
