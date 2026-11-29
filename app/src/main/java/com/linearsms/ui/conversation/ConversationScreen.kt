@@ -85,6 +85,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -164,35 +165,8 @@ fun ConversationScreen(
 
     var showChangeCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
-    var isSimPanelOpen by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val navBottom = WindowInsets.navigationBars.getBottom(density)
     val imeBottom = WindowInsets.ime.getBottom(density)
-
-    val prefs = remember { context.getSharedPreferences("tidy_sms_ui", Context.MODE_PRIVATE) }
-    val savedKbHeightDp = remember {
-        val saved = prefs.getFloat("saved_kb_height_dp", 0f)
-        if (saved > 0f) saved.dp else 250.dp
-    }
-    var keyboardHeightDp by remember { mutableStateOf(savedKbHeightDp) }
-
-    // Dynamically and accurately capture keyboard height (excluding navigation bar padding already on the container)
-    if (imeBottom > navBottom) {
-        val actualKeyboardHeightPx = imeBottom - navBottom
-        val calculatedDp = with(density) { actualKeyboardHeightPx.toDp() }
-        if (calculatedDp in 160.dp..420.dp && calculatedDp != keyboardHeightDp) {
-            keyboardHeightDp = calculatedDp
-            prefs.edit().putFloat("saved_kb_height_dp", calculatedDp.value).apply()
-        }
-    }
-
-    // Automatically close SIM selector if keyboard appears so layout never pushes away
-    LaunchedEffect(imeBottom) {
-        if (imeBottom > navBottom && isSimPanelOpen) {
-            isSimPanelOpen = false
-        }
-    }
-
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
 
@@ -200,6 +174,7 @@ fun ConversationScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var activeMessageForToolbar by remember { mutableStateOf<SmsMessageEntity?>(null) }
+    var selectionResetKey by remember { mutableIntStateOf(0) }
 
     // Text selection toolbar states
     var selectionRect by remember { mutableStateOf<Rect?>(null) }
@@ -221,16 +196,23 @@ fun ConversationScreen(
         )
     }
 
+    val dismissActionMenu = {
+        selectionResetKey++
+        customToolbar.hide()
+        activeMessageForToolbar = null
+        selectionRect = null
+        onCopyAction = null
+        onSelectAllAction = null
+    }
+
     var activeUrlPrompt by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = isSimPanelOpen || selectionRect != null || activeMessageForToolbar != null || activeUrlPrompt != null) {
+    val isToolbarVisible = selectionRect != null || activeMessageForToolbar != null
+    BackHandler(enabled = isToolbarVisible || activeUrlPrompt != null) {
         if (activeUrlPrompt != null) {
             activeUrlPrompt = null
-        } else if (isSimPanelOpen) {
-            isSimPanelOpen = false
         } else {
-            customToolbar.hide()
-            activeMessageForToolbar = null
+            dismissActionMenu()
         }
     }
 
@@ -483,18 +465,6 @@ fun ConversationScreen(
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(ObsidianCard)
                                 .border(1.dp, ObsidianBorder, RoundedCornerShape(26.dp))
-                                .clickable(
-                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    if (isSimPanelOpen) {
-                                        isSimPanelOpen = false
-                                        coroutineScope.launch {
-                                            focusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        }
-                                    }
-                                }
                                 .padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
                         ) {
                             // Message input field
@@ -511,20 +481,6 @@ fun ConversationScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(focusRequester)
-                                    .onFocusChanged { state ->
-                                        if (state.isFocused && isSimPanelOpen) {
-                                            isSimPanelOpen = false
-                                        }
-                                    }
-                                    .clickable(
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        if (isSimPanelOpen) {
-                                            isSimPanelOpen = false
-                                            keyboardController?.show()
-                                        }
-                                    }
                                     .padding(vertical = 10.dp),
                                 decorationBox = { innerTextField ->
                                     if (inputText.isEmpty()) {
@@ -538,41 +494,44 @@ fun ConversationScreen(
                                 }
                             )
 
-                            // SIM Selector Button (replaces attachment icon)
+                            // SIM Selector Chip - Click to instantly toggle SIM 1 <-> SIM 2 without closing keyboard
                             val simNum = selectedSim?.displayNumber ?: 1
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(if (isSimPanelOpen) LinearAccent.copy(alpha = 0.15f) else Color.Transparent)
+                                    .background(LinearAccent.copy(alpha = 0.15f))
+                                    .border(1.dp, LinearAccent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                     .clickable {
-                                        if (isSimPanelOpen) {
-                                            isSimPanelOpen = false
-                                            coroutineScope.launch {
-                                                focusRequester.requestFocus()
-                                                keyboardController?.show()
-                                            }
-                                        } else {
-                                            keyboardController?.hide()
-                                            isSimPanelOpen = true
+                                        if (availableSims.size > 1) {
+                                            val currentIndex = availableSims.indexOfFirst { it.subscriptionId == selectedSim?.subscriptionId }
+                                            val nextIndex = if (currentIndex >= 0) (currentIndex + 1) % availableSims.size else 0
+                                            val nextSim = availableSims[nextIndex]
+                                            viewModel.onSimSelected(nextSim)
+                                            val carrierInfo = if (nextSim.carrierName.isNotBlank()) " (${nextSim.carrierName})" else ""
+                                            Toast.makeText(context, "SIM ${nextSim.displayNumber}$carrierInfo active", Toast.LENGTH_SHORT).show()
+                                        } else if (availableSims.isNotEmpty()) {
+                                            Toast.makeText(context, "Only SIM $simNum available", Toast.LENGTH_SHORT).show()
+                                        }
+                                        coroutineScope.launch {
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
                                         }
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 SimCardIcon(
                                     simNumber = simNum,
-                                    accentColor = if (availableSims.size > 1) LinearAccent else TextTertiary,
+                                    accentColor = LinearAccent,
                                     textColor = TextPrimary
                                 )
-                                if (availableSims.size > 1) {
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "SIM $simNum",
-                                        color = if (isSimPanelOpen) LinearAccent else TextSecondary,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "SIM $simNum",
+                                    color = TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
 
@@ -588,7 +547,6 @@ fun ConversationScreen(
                                 .background(if (canSend) LinearAccent else ObsidianCard)
                                 .border(1.dp, if (canSend) LinearAccent else ObsidianBorder, CircleShape)
                                 .clickable(enabled = canSend) {
-                                    if (isSimPanelOpen) isSimPanelOpen = false
                                     viewModel.sendMessage()
                                 }
                         ) {
@@ -608,35 +566,6 @@ fun ConversationScreen(
                             }
                         }
                     }
-
-                    // 3. SIM selector in keyboard space
-                    AnimatedVisibility(
-                        visible = isSimPanelOpen,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        SimKeyboardSpacePanel(
-                            availableSims = availableSims,
-                            selectedSim = selectedSim,
-                            panelHeight = keyboardHeightDp,
-                            onSimSelected = { sim ->
-                                viewModel.onSimSelected(sim)
-                                isSimPanelOpen = false
-                                coroutineScope.launch {
-                                    kotlinx.coroutines.delay(100)
-                                    focusRequester.requestFocus()
-                                    keyboardController?.show()
-                                }
-                            },
-                            onClose = {
-                                isSimPanelOpen = false
-                                coroutineScope.launch {
-                                    focusRequester.requestFocus()
-                                    keyboardController?.show()
-                                }
-                            }
-                        )
-                    }
                 }
             }
         ) { paddingValues ->
@@ -645,19 +574,6 @@ fun ConversationScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
-                // Clicking outside the SIM selector or action menu closes them
-                if (isSimPanelOpen) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                isSimPanelOpen = false
-                            }
-                    )
-                }
 
                 if (messages.isEmpty()) {
                     Column(
@@ -690,10 +606,8 @@ fun ConversationScreen(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null
                         ) {
-                            if (isSimPanelOpen) isSimPanelOpen = false
-                            if (activeMessageForToolbar != null) {
-                                customToolbar.hide()
-                                activeMessageForToolbar = null
+                            if (isToolbarVisible) {
+                                dismissActionMenu()
                             }
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -704,15 +618,13 @@ fun ConversationScreen(
                     ) { _, message ->
                         MessageBubble(
                             message = message,
+                            resetKey = selectionResetKey,
                             onMessageClick = {
-                                if (isSimPanelOpen) isSimPanelOpen = false
-                                if (activeMessageForToolbar != null) {
-                                    customToolbar.hide()
-                                    activeMessageForToolbar = null
+                                if (isToolbarVisible) {
+                                    dismissActionMenu()
                                 }
                             },
                             onMessageLongClick = { msg ->
-                                if (isSimPanelOpen) isSimPanelOpen = false
                                 activeMessageForToolbar = msg
                             },
                             onUrlClick = { url ->
@@ -734,7 +646,6 @@ fun ConversationScreen(
                 }
 
                 // Floating vertical action menu when user selects text or long presses a message
-                val isToolbarVisible = selectionRect != null || activeMessageForToolbar != null
                 if (isToolbarVisible) {
                     // Full-screen transparent dismiss scrim on outside click
                     Box(
@@ -744,8 +655,7 @@ fun ConversationScreen(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null
                             ) {
-                                customToolbar.hide()
-                                activeMessageForToolbar = null
+                                dismissActionMenu()
                             }
                     )
 
@@ -762,7 +672,7 @@ fun ConversationScreen(
                             border = BorderStroke(1.dp, LinearAccent.copy(alpha = 0.85f)),
                             shadowElevation = 12.dp,
                             modifier = Modifier
-                                .widthIn(min = 200.dp, max = 240.dp)
+                                .widthIn(min = 190.dp, max = 230.dp)
                                 .clickable(
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                     indication = null
@@ -771,39 +681,6 @@ fun ConversationScreen(
                             Column(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             ) {
-                                // Header with Close button
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "MESSAGE ACTIONS",
-                                        color = TextTertiary,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            customToolbar.hide()
-                                            activeMessageForToolbar = null
-                                        },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Close",
-                                            tint = TextTertiary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-
-                                HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.6f), thickness = 0.5.dp)
-
                                 // 1. Copy message
                                 VerticalMenuItem(
                                     icon = Icons.Default.ContentCopy,
@@ -819,8 +696,7 @@ fun ConversationScreen(
                                             onCopyAction?.invoke()
                                             Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
                                         }
-                                        customToolbar.hide()
-                                        activeMessageForToolbar = null
+                                        dismissActionMenu()
                                     }
                                 )
 
@@ -843,17 +719,16 @@ fun ConversationScreen(
                                                 Toast.makeText(context, "Message copied to clipboard", Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                        customToolbar.hide()
-                                        activeMessageForToolbar = null
+                                        dismissActionMenu()
                                     }
                                 )
 
                                 HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.35f), thickness = 0.5.dp)
 
-                                // 3. Select all
+                                // 3. Select message
                                 VerticalMenuItem(
                                     icon = Icons.Default.SelectAll,
-                                    title = "Select all",
+                                    title = "Select message",
                                     tint = TextPrimary,
                                     onClick = {
                                         onSelectAllAction?.invoke()
@@ -876,8 +751,7 @@ fun ConversationScreen(
                                             if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() ?: "" else ""
                                         } else ""
                                         val phraseToSilence = if (selectedText.isNotBlank()) selectedText else (activeMessageForToolbar?.body ?: "")
-                                        customToolbar.hide()
-                                        activeMessageForToolbar = null
+                                        dismissActionMenu()
                                         if (phraseToSilence.isNotBlank()) {
                                             silencePhraseText = phraseToSilence
                                             coroutineScope.launch {
@@ -1002,6 +876,7 @@ fun Modifier.bubbleBorder(
 @Composable
 private fun MessageBubble(
     message: SmsMessageEntity,
+    resetKey: Int,
     onMessageClick: () -> Unit,
     onMessageLongClick: (SmsMessageEntity) -> Unit,
     onUrlClick: (String) -> Unit,
@@ -1061,6 +936,7 @@ private fun MessageBubble(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     linkColor = Color(0xFFA5B4FC),
+                    resetKey = resetKey,
                     onUrlClick = onUrlClick,
                     onNumberClick = onNumberClick,
                     onEmailClick = onEmailClick
@@ -1250,144 +1126,6 @@ fun QuickSilencePhraseDialog(
             }
         }
     )
-}
-
-
-@Composable
-fun SimKeyboardSpacePanel(
-    availableSims: List<SimCardInfo>,
-    selectedSim: SimCardInfo?,
-    panelHeight: Dp,
-    onSimSelected: (SimCardInfo) -> Unit,
-    onClose: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(panelHeight)
-            .background(ObsidianSurface)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        HorizontalDivider(color = ObsidianBorder, thickness = 1.dp)
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "SELECT SIM FOR SMS",
-                color = TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                modifier = Modifier.weight(1f)
-            )
-
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
-                    tint = TextTertiary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Sim Options
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            availableSims.forEach { sim ->
-                val isSelected = selectedSim?.subscriptionId == sim.subscriptionId
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) LinearAccent.copy(alpha = 0.12f) else ObsidianCard)
-                        .border(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) LinearAccent else ObsidianBorder,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable { onSimSelected(sim) }
-                        .padding(vertical = 16.dp, horizontal = 10.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) LinearAccent.copy(alpha = 0.2f) else ObsidianSurface)
-                            .border(
-                                1.dp,
-                                if (isSelected) LinearAccent else ObsidianBorder,
-                                CircleShape
-                            )
-                    ) {
-                        SimCardIcon(
-                            simNumber = sim.displayNumber,
-                            accentColor = if (isSelected) LinearAccent else TextSecondary,
-                            textColor = TextPrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "SIM ${sim.displayNumber}",
-                        color = if (isSelected) LinearAccent else TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    if (sim.displayName.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = sim.displayName,
-                            color = TextSecondary,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (isSelected) {
-                        Text(
-                            text = "ACTIVE",
-                            color = LinearAccent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(LinearAccent.copy(alpha = 0.18f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "TAP TO USE",
-                            color = TextTertiary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.5.sp,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

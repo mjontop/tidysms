@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -158,6 +159,7 @@ fun LinkifiedMessageBody(
     fontSize: TextUnit = 13.sp,
     lineHeight: TextUnit = 18.sp,
     linkColor: Color = Color(0xFFA5B4FC), // Luminous lavender indigo accent
+    resetKey: Int = 0,
     onUrlClick: (String) -> Unit,
     onNumberClick: (String) -> Unit,
     onEmailClick: (String) -> Unit
@@ -165,14 +167,16 @@ fun LinkifiedMessageBody(
     val entities = remember(text) { LinkTextParser.parse(text) }
 
     if (entities.isEmpty()) {
-        SelectionContainer {
-            Text(
-                text = text,
-                color = color,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                modifier = modifier
-            )
+        key(resetKey) {
+            SelectionContainer {
+                Text(
+                    text = text,
+                    color = color,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    modifier = modifier
+                )
+            }
         }
         return
     }
@@ -206,14 +210,16 @@ fun LinkifiedMessageBody(
         }
     }
 
-    SelectionContainer {
-        Text(
-            text = annotatedString,
-            color = color,
-            fontSize = fontSize,
-            lineHeight = lineHeight,
-            modifier = modifier
-        )
+    key(resetKey) {
+        SelectionContainer {
+            Text(
+                text = annotatedString,
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                modifier = modifier
+            )
+        }
     }
 }
 
