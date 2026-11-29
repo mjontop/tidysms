@@ -188,7 +188,7 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Minimalist Local SMS",
+                            text = "Pure Signal. Zero Noise.",
                             color = TextTertiary,
                             fontSize = 12.sp
                         )

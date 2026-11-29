@@ -166,6 +166,13 @@ class ConversationViewModel(
         }
     }
 
+    fun retryMessage(message: SmsMessageEntity) {
+        val subId = _selectedSim.value?.subscriptionId
+        viewModelScope.launch {
+            repository.retryMessage(message, subId)
+        }
+    }
+
     fun archiveThread() {
         viewModelScope.launch {
             repository.setThreadArchived(threadId, true)

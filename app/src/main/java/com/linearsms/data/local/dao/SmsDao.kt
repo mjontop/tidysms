@@ -135,6 +135,9 @@ interface SmsDao {
     @Query("UPDATE messages SET status = :status WHERE id = :messageId")
     suspend fun updateMessageStatus(messageId: Long, status: MessageStatus)
 
+    @Query("DELETE FROM messages WHERE id = :messageId")
+    suspend fun deleteMessage(messageId: Long)
+
     @Query("DELETE FROM messages WHERE threadId = :threadId")
     suspend fun deleteThread(threadId: Long)
 

@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,12 +102,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -508,10 +504,6 @@ fun ConversationScreen(
                                             val nextIndex = if (currentIndex >= 0) (currentIndex + 1) % availableSims.size else 0
                                             val nextSim = availableSims[nextIndex]
                                             viewModel.onSimSelected(nextSim)
-                                            val carrierInfo = if (nextSim.carrierName.isNotBlank()) " (${nextSim.carrierName})" else ""
-                                            Toast.makeText(context, "SIM ${nextSim.displayNumber}$carrierInfo active", Toast.LENGTH_SHORT).show()
-                                        } else if (availableSims.isNotEmpty()) {
-                                            Toast.makeText(context, "Only SIM $simNum available", Toast.LENGTH_SHORT).show()
                                         }
                                         coroutineScope.launch {
                                             focusRequester.requestFocus()
@@ -626,6 +618,9 @@ fun ConversationScreen(
                             },
                             onMessageLongClick = { msg ->
                                 activeMessageForToolbar = msg
+                            },
+                            onRetryMessage = { msg ->
+                                viewModel.retryMessage(msg)
                             },
                             onUrlClick = { url ->
                                 activeUrlPrompt = url
@@ -847,31 +842,6 @@ fun ConversationScreen(
     }
 }
 
-fun Modifier.bubbleBorder(
-    width: Dp,
-    color: Color,
-    shape: Shape,
-    isDotted: Boolean = false
-): Modifier = this.drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val strokeWidthPx = width.toPx()
-    val stroke = Stroke(
-        width = strokeWidthPx,
-        pathEffect = if (isDotted) PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null
-    )
-    val path = Path().apply {
-        when (outline) {
-            is Outline.Rectangle -> addRect(outline.rect)
-            is Outline.Rounded -> addRoundRect(outline.roundRect)
-            is Outline.Generic -> addPath(outline.path)
-        }
-    }
-    onDrawWithContent {
-        drawContent()
-        drawPath(path, color, style = stroke)
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
@@ -879,6 +849,7 @@ private fun MessageBubble(
     resetKey: Int,
     onMessageClick: () -> Unit,
     onMessageLongClick: (SmsMessageEntity) -> Unit,
+    onRetryMessage: (SmsMessageEntity) -> Unit,
     onUrlClick: (String) -> Unit,
     onNumberClick: (String) -> Unit,
     onEmailClick: (String) -> Unit
@@ -893,17 +864,6 @@ private fun MessageBubble(
         bottomEnd = if (isSent) 2.dp else 12.dp
     )
 
-    val isDotted = isSent && message.status == MessageStatus.PENDING
-    val borderColor = when {
-        !isSent -> ObsidianBorder
-        message.status == MessageStatus.DELIVERED -> Color(0xFF34D399)
-        message.status == MessageStatus.PENDING -> Color(0xFF71717A)
-        message.status == MessageStatus.FAILED -> DangerRed
-        else -> ObsidianBorder
-    }
-
-    val borderWidth = if (isSent && message.status == MessageStatus.DELIVERED) 1.2.dp else 1.dp
-
     Column(
         horizontalAlignment = if (isSent) Alignment.End else Alignment.Start,
         modifier = Modifier
@@ -915,12 +875,7 @@ private fun MessageBubble(
                 .widthIn(max = 290.dp)
                 .clip(bubbleShape)
                 .background(if (isSent) ObsidianCard else ObsidianSurface)
-                .bubbleBorder(
-                    width = borderWidth,
-                    color = borderColor,
-                    shape = bubbleShape,
-                    isDotted = isDotted
-                )
+                .border(1.dp, ObsidianBorder, bubbleShape)
                 .combinedClickable(
                     onClick = onMessageClick,
                     onLongClick = {
@@ -989,18 +944,44 @@ private fun MessageBubble(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isSent && message.status == MessageStatus.FAILED) {
-                        Text(
-                            text = "Failed • ",
-                            color = DangerRed,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(DangerRed.copy(alpha = 0.15f))
+                                .clickable { onRetryMessage(message) }
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Retry",
+                                tint = DangerRed,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Retry",
+                                color = DangerRed,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
+
                     Text(
                         text = formatTimestamp(message.date),
                         color = TextTertiary,
                         fontSize = 9.5.sp
                     )
+
+                    if (isSent) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        DeliveryStatusTicks(
+                            status = message.status,
+                            modifier = Modifier.padding(bottom = 0.5.dp)
+                        )
+                    }
                 }
             }
         }

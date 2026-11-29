@@ -157,7 +157,7 @@ fun TidySplashScreen(
 
             // Subtitle
             Text(
-                text = "ORGANIZED • PRIVATE • FAST",
+                text = "CLARITY • SOVEREIGNTY • SPEED",
                 color = TextTertiary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,

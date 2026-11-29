@@ -5,7 +5,8 @@
 </p>
 
 <p align="center">
-  <b>A minimalist, lightning-fast, and 100% private Android SMS client with automated inbox segregation and silent filter rules.</b>
+  <b>Pure Signal. Zero Noise.</b><br/>
+  <i>The distraction-free Android SMS client with intelligent folder sorting, silent filter rules, and 100% offline local privacy.</i>
 </p>
 
 <p align="center">
@@ -40,12 +41,13 @@ Every single byte of data stays on your device: no analytics, no third-party tra
 * **Quick Silence Action:** Long-press or select text in any message to instantly create a silent filter rule for that phrase or sender right from the conversation view.
 * **Persistent Backup & Auto-Restore:** Rules are safely persisted across app updates and can be exported/imported as clean JSON configurations.
 
-### 💬 3. WhatsApp-Style Conversation UI
-* **Rounded Input Pill:** A comfortable, modern messaging input with an integrated send button that dynamically activates as you type.
-* **Instant SIM Selector:** Switch between SIM 1 and SIM 2 seamlessly. The selector opens directly in the keyboard area without jarring layout shifts or jumps.
+### 💬 3. Modern Conversation UI & Interactive Bubbles
+* **Rounded Input Pill & Instant SIM Chip:** A sleek messaging input that lets you toggle between SIM 1 and SIM 2 instantly with zero layout shifts or keyboard dismissal.
+* **Minimalist Message Status Indicators:** Real-time transmission status directly in the bubble metadata: Clock for pending, Single Tick (✓) for sent, Double Tick (✓✓) in Linear Indigo for confirmed delivery, and Warning Exclamation with an inline **Retry** button for failed dispatches.
+* **Uniform Obsidian Borders:** Clean, distraction-free message cards free of erratic dotted or colored borders.
+* **Interactive Smart Hyperlinks:** Instant tap actions for web URLs (open in browser or copy), phone numbers, 4+ digit codes (with hyphens/spaces), and email addresses.
+* **Compact Context Action Menu:** Long-press or text selection summons a vertical card offering **Copy message**, **Copy selected text**, **Select message**, and **Silence phrase**, dismissed immediately by tapping anywhere outside.
 * **Smart Contact Avatars:** Shows contact photos when available, cleanly falling back to capitalized initials or a discrete `#` symbol for unsaved alphanumeric or numeric numbers.
-* **Floating Quick Action Toolbar:** Horizontal floating controls for **Copy Message**, **Copy Selected Text**, **Select All**, and **Silence Phrase** right above the message.
-* **Single / Double Check Delivery Receipts:** Real-time feedback for message dispatch and delivery.
 
 ### ⚡ 4. Shimmer Splash Screen & High-Performance Architecture
 * **Instant Cold Starts:** Full-screen ambient shimmer splash screen bridges cold app startup directly into indexed Room SQLite storage, eliminating empty message flashes.

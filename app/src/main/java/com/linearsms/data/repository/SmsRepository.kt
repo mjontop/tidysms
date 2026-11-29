@@ -230,6 +230,11 @@ class SmsRepository(private val context: Context) {
         return smsSender.sendSms(address, body, subscriptionId)
     }
 
+    suspend fun retryMessage(message: SmsMessageEntity, subscriptionId: Int? = null): Result<Long> {
+        smsDao.deleteMessage(message.id)
+        return smsSender.sendSms(message.address, message.body, subscriptionId)
+    }
+
     // SIM management
     fun getAvailableSims(): List<SimCardInfo> = simManager.getAvailableSims()
     fun getPreferredSimForAddress(address: String): Int? = simManager.getPreferredSimForAddress(address)
