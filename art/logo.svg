@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="128" height="128">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14161F"/>
+      <stop offset="100%" stop-color="#0A0B10"/>
+    </linearGradient>
+
+    <!-- Border Glow Gradient -->
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7480EC" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#5E6AD2" stop-opacity="0.3"/>
+    </linearGradient>
+
+    <!-- Radial Glow behind bubble -->
+    <radialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5E6AD2" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#5E6AD2" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Squircle App Icon Container -->
+  <rect x="2" y="2" width="104" height="104" rx="24" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="1.5"/>
+
+  <!-- Ambient Glow in the Center -->
+  <circle cx="54" cy="54" r="38" fill="url(#centerGlow)"/>
+  <circle cx="54" cy="54" r="22" fill="#818CF8" fill-opacity="0.12"/>
+
+  <!-- Ambient Luminous Soft Shadow behind bubble -->
+  <path d="M38,33 L68,33 A8,8 0 0,1 76,41 L76,61 A8,8 0 0,1 68,69 L48,69 L34,77 C32.5,77.8 31,76.8 31,75 L31,41 A8,8 0 0,1 38,33 Z" fill="#5E6AD2" fill-opacity="0.30"/>
+
+  <!-- Speech Bubble Body Shell (Lighter rich obsidian slate with luminous border) -->
+  <path d="M39,32 L69,32 A7,7 0 0,1 76,39 L76,61 A7,7 0 0,1 69,68 L49,68 L34,77 C32.6,77.8 32,76.8 32,75.2 L32,39 A7,7 0 0,1 39,32 Z" fill="#1F222E" stroke="#7480EC" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- 1st Text Track (High Contrast Crisp White #FFFFFF) -->
+  <path d="M44,38 L64,38 A1.6,1.6 0 0,1 65.6,39.6 A1.6,1.6 0 0,1 64,41.2 L44,41.2 A1.6,1.6 0 0,1 42.4,39.6 A1.6,1.6 0 0,1 44,38 Z" fill="#FFFFFF"/>
+
+  <!-- 2nd Text Track (Luminous Lavender #C7D2FE) -->
+  <path d="M44,45 L58,45 A1.6,1.6 0 0,1 59.6,46.6 A1.6,1.6 0 0,1 58,48.2 L44,48.2 A1.6,1.6 0 0,1 42.4,46.6 A1.6,1.6 0 0,1 44,45 Z" fill="#C7D2FE"/>
+
+  <!-- 3rd Text Track (Linear Accent Lavender Indigo #A5B4FC) -->
+  <path d="M44,52 L54,52 A1.6,1.6 0 0,1 55.6,53.6 A1.6,1.6 0 0,1 54,55.2 L44,55.2 A1.6,1.6 0 0,1 42.4,53.6 A1.6,1.6 0 0,1 44,52 Z" fill="#A5B4FC"/>
+
+  <!-- 4th Status Track (Linear Accent Indigo #818CF8) -->
+  <path d="M44,59 L50,59 A1.5,1.5 0 0,1 51.5,60.5 A1.5,1.5 0 0,1 50,62 L44,62 A1.5,1.5 0 0,1 42.5,60.5 A1.5,1.5 0 0,1 44,59 Z" fill="#818CF8"/>
+
+  <!-- 4th Line Status / Signal Beacon Dot (#818CF8) -->
+  <circle cx="57" cy="60.5" r="2.0" fill="#818CF8"/>
+</svg>

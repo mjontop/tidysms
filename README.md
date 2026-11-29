@@ -1,7 +1,7 @@
 # Tidy SMS
 
 <p align="center">
-  <img src="app/src/main/res/drawable/ic_launcher_foreground.xml" width="120" height="120" alt="Tidy SMS Logo" />
+  <img src="art/logo.png" width="128" height="128" alt="Tidy SMS Logo" />
 </p>
 
 <p align="center">
