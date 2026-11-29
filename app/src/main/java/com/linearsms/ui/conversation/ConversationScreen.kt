@@ -235,9 +235,8 @@ fun ConversationScreen(
         }
     }
 
-    CompositionLocalProvider(LocalTextToolbar provides customToolbar) {
-        Scaffold(
-            containerColor = PureBlack,
+    Scaffold(
+        containerColor = PureBlack,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 Column {
@@ -481,7 +480,7 @@ fun ConversationScreen(
                                 decorationBox = { innerTextField ->
                                     if (inputText.isEmpty()) {
                                         Text(
-                                            text = "Message",
+                                            text = "Type SMS",
                                             color = TextTertiary,
                                             fontSize = 15.sp
                                         )
@@ -492,12 +491,13 @@ fun ConversationScreen(
 
                             // SIM Selector Chip - Click to instantly toggle SIM 1 <-> SIM 2 without closing keyboard
                             val simNum = selectedSim?.displayNumber ?: 1
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(LinearAccent.copy(alpha = 0.15f))
-                                    .border(1.dp, LinearAccent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .border(1.dp, LinearAccent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                                     .clickable {
                                         if (availableSims.size > 1) {
                                             val currentIndex = availableSims.indexOfFirst { it.subscriptionId == selectedSim?.subscriptionId }
@@ -510,19 +510,11 @@ fun ConversationScreen(
                                             keyboardController?.show()
                                         }
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 SimCardIcon(
                                     simNumber = simNum,
                                     accentColor = LinearAccent,
                                     textColor = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "SIM $simNum",
-                                    color = TextPrimary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -566,8 +558,8 @@ fun ConversationScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
-
-                if (messages.isEmpty()) {
+                CompositionLocalProvider(LocalTextToolbar provides customToolbar) {
+                    if (messages.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -639,8 +631,9 @@ fun ConversationScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
+            }
 
-                // Floating vertical action menu when user selects text or long presses a message
+            // Floating vertical action menu when user selects text or long presses a message
                 if (isToolbarVisible) {
                     // Full-screen transparent dismiss scrim on outside click
                     Box(
@@ -840,7 +833,6 @@ fun ConversationScreen(
             }
         }
     }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

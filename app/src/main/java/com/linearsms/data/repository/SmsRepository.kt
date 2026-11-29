@@ -131,7 +131,9 @@ class SmsRepository(private val context: Context) {
                 containsOtp = !entity.extractedOtp.isNullOrBlank(),
                 extractedOtp = entity.extractedOtp,
                 photoUri = contactDetails.photoUri,
-                isPinned = isPinned
+                isPinned = isPinned,
+                isLastMessageSent = entity.isSent,
+                lastMessageStatus = entity.status
             )
         }.sortedWith(compareByDescending<ConversationSummary> { it.isPinned }.thenByDescending { it.timestamp })
     }

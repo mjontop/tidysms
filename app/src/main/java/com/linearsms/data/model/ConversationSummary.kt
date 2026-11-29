@@ -12,5 +12,7 @@ data class ConversationSummary(
     val containsOtp: Boolean = false,
     val extractedOtp: String? = null,
     val photoUri: String? = null,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val isLastMessageSent: Boolean = false,
+    val lastMessageStatus: MessageStatus = MessageStatus.SENT
 )

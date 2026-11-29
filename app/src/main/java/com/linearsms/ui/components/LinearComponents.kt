@@ -390,11 +390,18 @@ fun ConversationItem(
 
             Spacer(modifier = Modifier.height(3.dp))
 
-            // Line 2: Snippet & Unread indicator dot
+            // Line 2: Snippet & Unread indicator dot (with sent delivery ticks if sent by user)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                if (conversation.isLastMessageSent) {
+                    DeliveryStatusTicks(
+                        status = conversation.lastMessageStatus,
+                        modifier = Modifier.padding(end = 5.dp)
+                    )
+                }
+
                 Text(
                     text = conversation.snippet.replace("\n", " "),
                     color = if (isUnread) TextPrimary else TextSecondary,
