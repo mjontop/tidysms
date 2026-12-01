@@ -21,13 +21,24 @@ import kotlinx.coroutines.withContext
 class ConversationViewModel(
     application: Application,
     private val threadId: Long,
-    val address: String
+    val rawAddress: String
 ) : AndroidViewModel(application) {
 
     private val repository = SmsRepository(application)
 
+    val address: String
+        get() {
+            if (rawAddress.isNotBlank() && !rawAddress.equals("unknown", ignoreCase = true)) {
+                return rawAddress
+            }
+            val match = messages.value.firstOrNull { msg ->
+                msg.address.isNotBlank() && !msg.address.equals("unknown", ignoreCase = true)
+            }
+            return match?.address ?: rawAddress
+        }
+
     val messages: StateFlow<List<SmsMessageEntity>> =
-        repository.getMessagesForConversation(threadId, address)
+        repository.getMessagesForConversation(threadId, rawAddress)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _inputText = MutableStateFlow("")
@@ -155,12 +166,13 @@ class ConversationViewModel(
 
     fun sendMessage() {
         val text = _inputText.value.trim()
-        if (text.isEmpty() || _isSending.value) return
+        val dest = address
+        if (text.isEmpty() || _isSending.value || dest.isBlank() || dest.equals("unknown", ignoreCase = true)) return
 
         val subId = _selectedSim.value?.subscriptionId
         viewModelScope.launch {
             _isSending.value = true
-            repository.sendMessage(address, text, subId)
+            repository.sendMessage(dest, text, subId)
             _inputText.value = ""
             _isSending.value = false
         }

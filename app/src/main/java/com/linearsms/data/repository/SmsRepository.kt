@@ -71,6 +71,7 @@ class SmsRepository(private val context: Context) {
         FilterBackupManager.autoRestoreOrRefresh(context, this)
         val count = syncManager.syncFromTelephony()
         runCatching {
+            cleanupDuplicateMessages()
             val activeRules = filterRuleDao.getActiveRules()
             for (rule in activeRules) {
                 applyRuleRetroactively(rule)
@@ -106,7 +107,7 @@ class SmsRepository(private val context: Context) {
 
     fun getConversationsByRule(ruleId: Long): Flow<List<ConversationSummary>> {
         return combine(smsDao.getConversationsByMatchedRule(ruleId), _pinnedThreadIds) { entities, pinned ->
-            mapToSummaries(entities, pinned)
+            mapToSummaries(entities, pinned, defaultIsArchived = true)
         }
     }
 
@@ -149,11 +150,22 @@ class SmsRepository(private val context: Context) {
     }
 
     fun getMessagesForConversation(threadId: Long, address: String): Flow<List<SmsMessageEntity>> {
-        return if (threadId > 0) {
+        return if (threadId != 0L && address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
             smsDao.getMessagesByThreadOrAddress(threadId, address)
+        } else if (threadId != 0L) {
+            smsDao.getMessagesByThread(threadId)
         } else {
             smsDao.getMessagesByAddress(address)
         }
+    }
+
+    suspend fun getAddressForThread(threadId: Long): String? = smsDao.getAddressForThreadId(threadId)
+
+    fun getAddressForThreadSync(threadId: Long): String? = smsDao.getAddressForThreadIdSync(threadId)
+
+    suspend fun cleanupDuplicateMessages(): Int {
+        smsDao.backfillTelephonyIdsFromDuplicates()
+        return smsDao.deleteDuplicateMessages()
     }
 
     fun getOrCreateThreadId(address: String): Long {
@@ -166,7 +178,8 @@ class SmsRepository(private val context: Context) {
             )
         }
         if (threadId <= 0L) {
-            threadId = (cleaned.ifBlank { address }).hashCode().toLong()
+            val positiveHash = ((cleaned.ifBlank { address }).hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL)
+            threadId = if (positiveHash <= 0L) 1L else positiveHash
         }
         return threadId
     }
@@ -283,29 +296,69 @@ class SmsRepository(private val context: Context) {
         return ruleIds
     }
 
+    suspend fun applyRuleByIdRetroactively(ruleId: Long) {
+        val rule = filterRuleDao.getRuleById(ruleId) ?: return
+        applyRuleRetroactively(rule)
+    }
+
     suspend fun applyRuleRetroactively(rule: FilterRuleEntity) {
+        if (!rule.isEnabled) return
         val sender = rule.senderPattern?.trim()
         val keyword = rule.keywordPattern?.trim()
+
+        // 1. Fast SQL pass with smart case-insensitivity and phone suffix matching
         when (rule.ruleType) {
             com.linearsms.data.model.RuleType.KEYWORD_ONLY -> if (!keyword.isNullOrBlank()) {
                 smsDao.tagAndArchiveByKeyword(rule.id, keyword)
             }
             com.linearsms.data.model.RuleType.SENDER_ONLY -> if (!sender.isNullOrBlank()) {
-                smsDao.tagAndArchiveBySender(rule.id, sender)
+                val digits = sender.filter { it.isDigit() }
+                val phoneSuffix = if (digits.length >= 10) digits.takeLast(10) else if (digits.length >= 7) digits else null
+                smsDao.tagAndArchiveBySenderSmart(rule.id, sender, phoneSuffix)
             }
             com.linearsms.data.model.RuleType.SENDER_AND_KEYWORD -> if (!sender.isNullOrBlank() && !keyword.isNullOrBlank()) {
-                smsDao.tagAndArchiveBySenderAndKeyword(rule.id, sender, keyword)
+                val digits = sender.filter { it.isDigit() }
+                val phoneSuffix = if (digits.length >= 10) digits.takeLast(10) else if (digits.length >= 7) digits else null
+                smsDao.tagAndArchiveBySenderAndKeywordSmart(rule.id, sender, phoneSuffix, keyword)
             }
+        }
+
+        // 2. Secondary FilterEngine pass for complex/normalized sender matches
+        val untagged = smsDao.getUntaggedMessages()
+        val singleRuleList = listOf(rule)
+        val matchedIds = mutableListOf<Long>()
+        for (msg in untagged) {
+            val eval = FilterEngine.evaluate(msg.address, msg.body, singleRuleList)
+            if (eval.isMatched) {
+                matchedIds.add(msg.id)
+            }
+        }
+        if (matchedIds.isNotEmpty()) {
+            smsDao.tagAndArchiveMessageIds(rule.id, matchedIds)
         }
     }
 
     suspend fun deleteFilterRule(ruleId: Long) {
+        smsDao.clearRuleMatch(ruleId)
         filterRuleDao.deleteRuleById(ruleId)
+        val activeRules = filterRuleDao.getActiveRules()
+        for (r in activeRules) {
+            applyRuleRetroactively(r)
+        }
         FilterBackupManager.backupRules(context, getAllFilterRulesList())
     }
 
     suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) {
         filterRuleDao.toggleRule(ruleId, isEnabled)
+        if (isEnabled) {
+            applyRuleByIdRetroactively(ruleId)
+        } else {
+            smsDao.clearRuleMatch(ruleId)
+            val activeRules = filterRuleDao.getActiveRules()
+            for (r in activeRules) {
+                applyRuleRetroactively(r)
+            }
+        }
         FilterBackupManager.backupRules(context, getAllFilterRulesList())
     }
 

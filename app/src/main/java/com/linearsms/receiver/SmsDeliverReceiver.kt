@@ -66,26 +66,39 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     threadId = Telephony.Threads.getOrCreateThreadId(context, senderAddress)
                 }
 
-                if (threadId == 0L) {
-                    threadId = senderAddress.hashCode().toLong()
+                if (threadId <= 0L) {
+                    val positiveHash = (senderAddress.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL)
+                    threadId = if (positiveHash <= 0L) 1L else positiveHash
                 }
 
-                // 4. Cache in Room DB
-                val entity = SmsMessageEntity(
-                    telephonyId = telephonyId,
-                    threadId = threadId,
+                // 4. Cache in Room DB (with duplicate check)
+                val existing = db.smsDao().findExistingMessage(
                     address = senderAddress,
-                    contactName = contactName,
                     body = messageBody,
-                    date = timestamp,
-                    isRead = false,
-                    isSent = false,
-                    category = category,
-                    isArchived = isArchived,
-                    matchedRuleId = filterResult.matchedRule?.id,
-                    extractedOtp = extractedOtp
+                    minDate = timestamp - 5000L,
+                    maxDate = timestamp + 5000L
                 )
-                db.smsDao().insertMessage(entity)
+                if (existing != null) {
+                    if (telephonyId != null && existing.telephonyId != telephonyId) {
+                        db.smsDao().updateTelephonyId(existing.id, telephonyId)
+                    }
+                } else {
+                    val entity = SmsMessageEntity(
+                        telephonyId = telephonyId,
+                        threadId = threadId,
+                        address = senderAddress,
+                        contactName = contactName,
+                        body = messageBody,
+                        date = timestamp,
+                        isRead = false,
+                        isSent = false,
+                        category = category,
+                        isArchived = isArchived,
+                        matchedRuleId = filterResult.matchedRule?.id,
+                        extractedOtp = extractedOtp
+                    )
+                    db.smsDao().insertMessage(entity)
+                }
 
                 // 5. Pre-notification rule evaluation:
                 // If isArchived == false, dispatch local notification; otherwise suppress silently.
@@ -96,6 +109,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     notificationManager.showSmsNotification(
                         notificationId = notificationId,
                         threadId = threadId,
+                        senderAddress = senderAddress,
                         senderDisplayName = displayName,
                         body = messageBody,
                         otpCode = extractedOtp

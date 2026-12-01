@@ -48,6 +48,7 @@ class SmsNotificationManager(private val context: Context) {
     fun showSmsNotification(
         notificationId: Int,
         threadId: Long,
+        senderAddress: String,
         senderDisplayName: String,
         body: String,
         otpCode: String?
@@ -55,6 +56,7 @@ class SmsNotificationManager(private val context: Context) {
         val clickIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("threadId", threadId)
+            putExtra("address", senderAddress)
         }
         val clickPendingIntent = PendingIntent.getActivity(
             context,

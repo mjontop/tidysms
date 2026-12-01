@@ -36,11 +36,13 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -192,13 +194,13 @@ fun DefaultSmsBanner(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "LinearSMS is not your default SMS app",
+                        text = "Tidy SMS is not your default SMS app",
                         color = TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "Required for incoming SMS interception & silent filtering",
+                        text = "Grants SMS permissions automatically for delivery & silent filtering",
                         color = TextTertiary,
                         fontSize = 11.sp
                     )
@@ -476,4 +478,66 @@ fun formatTimestamp(timestamp: Long): String {
         diff < 7 * 86400_000 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(timestamp))
         else -> SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(timestamp))
     }
+}
+
+@Composable
+fun RestrictedSettingsHelpDialog(
+    onOpenAppInfo: () -> Unit,
+    onRetryDefaultSms: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianCard,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text(
+                text = "Allow Restricted Settings",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Android restricts SMS permissions for open-source apps installed directly from GitHub or a file manager.",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+                Text(
+                    text = "To enable SMS access once:\n1. Tap \"Open App Info\" below.\n2. Tap the ⋮ menu in the top-right corner.\n3. Tap \"Allow restricted settings\", then return and tap Retry.",
+                    fontSize = 13.sp,
+                    color = TextPrimary
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenAppInfo,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LinearAccent,
+                    contentColor = PureBlack
+                ),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    text = "Open App Info",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onDismiss) {
+                    Text(text = "Later", color = TextTertiary, fontSize = 12.sp)
+                }
+                TextButton(onClick = onRetryDefaultSms) {
+                    Text(text = "Retry", color = LinearAccent, fontSize = 12.sp)
+                }
+            }
+        }
+    )
 }

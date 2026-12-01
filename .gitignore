@@ -10,3 +10,8 @@ build/
 .cxx
 local.properties
 .kotlin/
+keystore.properties
+*.jks
+*.keystore
+*.p12
+release-artifacts/

@@ -106,14 +106,23 @@ com.linearsms
    ./gradlew assembleDebug
    ```
 
-3. **Build Release APK (`tidysms-1.0.0.apk`):**
-   ```bash
-   ./gradlew assembleRelease
-   ```
-   The release APK will be generated at:
+3. **Set up persistent release signing (one-time) & build signed Release APK (`tidysms-1.0.0.apk`):**
+   - Windows (PowerShell):
+     ```powershell
+     .\scripts\generate-release-keystore.ps1
+     .\scripts\build-release.ps1
+     ```
+   - Linux / macOS:
+     ```bash
+     ./scripts/generate-release-keystore.sh
+     ./scripts/build-release.sh
+     ```
+   The signed release APK and its `SHA256SUMS.txt` will be generated at:
    ```
    app/build/outputs/apk/release/tidysms-1.0.0.apk
+   app/build/outputs/apk/release/SHA256SUMS.txt
    ```
+   *(Do not commit `release.keystore` or `keystore.properties`—both are gitignored.)*
 
 4. **Install to Connected Device:**
    ```bash
@@ -121,16 +130,28 @@ com.linearsms
    ```
 
 5. **Set as Default SMS App:**
-   On initial launch, tap **Set as Default** when prompted by Android to enable real-time SMS delivery, background rule evaluation, and sending capabilities.
+   On initial launch, tap **Set as Default** when prompted by Android. Granting the Default SMS role automatically enables SMS permissions (`READ_SMS`, `RECEIVE_SMS`, `SEND_SMS`) without separate permission prompts.
 
 ### 🤖 GitHub Actions Release (Manual Trigger)
 
-You can build and publish a release APK directly from the GitHub web interface:
+Before running the workflow for the first time, add the 4 signing secrets printed by `scripts/generate-release-keystore.ps1` (or `.sh`) to **GitHub Repository → Settings → Secrets and variables → Actions**:
+* `RELEASE_KEYSTORE_BASE64`
+* `RELEASE_KEYSTORE_PASSWORD`
+* `RELEASE_KEY_ALIAS`
+* `RELEASE_KEY_PASSWORD`
+
+Then build and publish a signed release APK directly from the GitHub web interface:
 1. Navigate to the **Actions** tab on your GitHub repository.
 2. In the left sidebar, click **Build & Publish Release APK**.
 3. Click the **Run workflow** dropdown on the right.
 4. Enter the **Release Tag** (e.g., `v1.0.0`), **Release Title**, and optional changelog notes.
-5. Click **Run workflow**. The CI will compile the project, generate `tidysms-1.0.0.apk`, and publish it directly to your repository's **Releases** section.
+5. Click **Run workflow**. The CI will compile the project, sign `tidysms-1.0.0.apk` with your persistent release key, verify the APK with `apksigner`, generate `SHA256SUMS.txt`, and publish both to your repository's **Releases** section along with the signing certificate's SHA-256 fingerprint.
+
+### 📱 Sideloading & Android Security Notes
+
+* **Consistent Release Key:** Both local builds and GitHub Releases use your persistent release keystore (never the debug key), so updates install cleanly over older releases and users can verify the signing certificate SHA-256 fingerprint.
+* **Android 13–15+ "Restricted Settings":** Because Android restricts sensitive SMS roles for APKs installed directly from a browser or file manager, Android may show a one-time *"Restricted setting"* prompt. If shown, Tidy SMS guides you directly to **App info → ⋮ (top right) → Allow restricted settings** (or you can install via `adb install` / [Obtainium](https://github.com/ImranR98/Obtainium)).
+* **Google Play Protect:** Play Protect may prompt to scan or warn about an unrecognized developer certificate for any non-Play-Store SMS app on first install. You can optionally submit signed GitHub Release APKs for review via [Google's Play Protect Appeal Form](https://support.google.com/googleplay/android-developer/contact/protectappeals) at no cost.
 
 ---
 

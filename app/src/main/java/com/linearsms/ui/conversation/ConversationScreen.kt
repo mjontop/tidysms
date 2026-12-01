@@ -243,8 +243,15 @@ fun ConversationScreen(
                     TopAppBar(
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                val contactDetails = remember(address) {
-                                    com.linearsms.data.telephony.ContactHelper.getContactDetails(context, address)
+                                val effectiveAddress = remember(address, messages) {
+                                    if (address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
+                                        address
+                                    } else {
+                                        messages.firstOrNull { it.address.isNotBlank() && !it.address.equals("unknown", ignoreCase = true) }?.address ?: address
+                                    }
+                                }
+                                val contactDetails = remember(effectiveAddress) {
+                                    com.linearsms.data.telephony.ContactHelper.getContactDetails(context, effectiveAddress)
                                 }
                                 val contactPhotoBitmap = remember(contactDetails.photoUri) {
                                     if (!contactDetails.photoUri.isNullOrBlank()) {
@@ -259,7 +266,7 @@ fun ConversationScreen(
                                     } else null
                                 }
                                 val contactName = messages.firstOrNull()?.contactName
-                                    ?: contactDetails.name ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, address)
+                                    ?: contactDetails.name ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, effectiveAddress)
 
                                 // Contact DP (Avatar)
                                 Box(
@@ -273,12 +280,12 @@ fun ConversationScreen(
                                     if (contactPhotoBitmap != null) {
                                         Image(
                                             bitmap = contactPhotoBitmap,
-                                            contentDescription = contactName ?: address,
+                                            contentDescription = contactName ?: effectiveAddress,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize().clip(CircleShape)
                                         )
                                     } else {
-                                        val initial = getSenderInitial(contactName, address)
+                                        val initial = getSenderInitial(contactName, effectiveAddress)
                                         Text(
                                             text = initial,
                                             color = TextPrimary,
@@ -293,7 +300,7 @@ fun ConversationScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = contactName ?: address,
+                                            text = contactName ?: effectiveAddress,
                                             color = TextPrimary,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -310,9 +317,9 @@ fun ConversationScreen(
                                             )
                                         }
                                     }
-                                    if (contactName != null && !contactName.equals(address, ignoreCase = true)) {
+                                    if (contactName != null && !contactName.equals(effectiveAddress, ignoreCase = true)) {
                                         Text(
-                                            text = address,
+                                            text = effectiveAddress,
                                             color = TextTertiary,
                                             fontSize = 11.sp,
                                             maxLines = 1,

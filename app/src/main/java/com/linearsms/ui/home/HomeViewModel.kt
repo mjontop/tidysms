@@ -99,6 +99,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectFolder(folder: SelectedFolder) {
         _selectedFolder.value = folder
+        if (folder is SelectedFolder.Rule) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                repository.applyRuleByIdRetroactively(folder.ruleId)
+            }
+        }
     }
 
     fun setSendersCategoryByThreadIds(threadIds: List<Long>, categoryId: String) {

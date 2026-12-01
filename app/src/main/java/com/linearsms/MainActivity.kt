@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.provider.Telephony
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import com.linearsms.data.preferences.AppPreferences
 import com.linearsms.data.repository.SmsRepository
+import com.linearsms.ui.components.RestrictedSettingsHelpDialog
 import com.linearsms.ui.navigation.LinearSmsNavGraph
 import com.linearsms.ui.navigation.Screen
 import com.linearsms.ui.theme.LinearSmsTheme
@@ -32,21 +34,37 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private var isDefaultSmsApp by mutableStateOf(false)
+    private var showRestrictedSettingsDialog by mutableStateOf(false)
+    private var awaitingUserDefaultSmsPrompt by mutableStateOf(false)
+    private var pendingIntentEvent by mutableStateOf<Intent?>(null)
     private val repository by lazy { SmsRepository(applicationContext) }
+    private val appPreferences by lazy { AppPreferences.getInstance(applicationContext) }
 
     // Activity result launcher for Default SMS App Role
     private val roleRequestLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        isDefaultSmsApp = checkIsDefaultSmsApp()
-        triggerBackgroundSync()
+        val becameDefault = checkIsDefaultSmsApp()
+        isDefaultSmsApp = becameDefault
+        if (becameDefault) {
+            showRestrictedSettingsDialog = false
+            requestOptionalNonSmsPermissions()
+            triggerBackgroundSync()
+        } else if (
+            awaitingUserDefaultSmsPrompt &&
+            result.resultCode != Activity.RESULT_OK &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            showRestrictedSettingsDialog = true
+        }
+        awaitingUserDefaultSmsPrompt = false
     }
 
-    // Permission launcher for SMS and Contacts permissions
+    // Permission launcher for non-SMS runtime permissions (and rare OEM fallback)
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        if (permissions[Manifest.permission.READ_SMS] == true) {
+        if (permissions[Manifest.permission.READ_SMS] == true || hasReadSmsPermission()) {
             triggerBackgroundSync()
         }
     }
@@ -55,16 +73,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        requestRequiredPermissions()
         isDefaultSmsApp = checkIsDefaultSmsApp()
-        if (hasReadSmsPermission()) {
-            triggerBackgroundSync()
+        if (isDefaultSmsApp) {
+            requestOptionalNonSmsPermissions()
+            if (hasReadSmsPermission()) {
+                triggerBackgroundSync()
+            }
+        } else if (!appPreferences.hasPromptedDefaultSmsOnLaunch()) {
+            appPreferences.setPromptedDefaultSmsOnLaunch(true)
+            promptDefaultSmsApp(isUserInitiated = false)
         }
 
         val startDestination = determineStartDestinationFromIntent(intent)
 
         setContent {
-            val appPreferences = remember { AppPreferences.getInstance(applicationContext) }
             val fontSize by appPreferences.fontSize.collectAsState()
             val themeMode by appPreferences.themeMode.collectAsState()
 
@@ -73,19 +95,69 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeMode
             ) {
                 val navController = rememberNavController()
+
+                androidx.compose.runtime.LaunchedEffect(pendingIntentEvent) {
+                    val incoming = pendingIntentEvent ?: return@LaunchedEffect
+                    val threadId = incoming.getLongExtra("threadId", -1L)
+                    if (threadId != -1L) {
+                        var address = incoming.getStringExtra("address") ?: ""
+                        if (address.isBlank() || address.equals("unknown", ignoreCase = true)) {
+                            address = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                repository.getAddressForThread(threadId)
+                            } ?: ""
+                        }
+                        navController.navigate(Screen.Conversation.createRoute(threadId, address)) {
+                            popUpTo(Screen.Home.route) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    } else if (incoming.action == Intent.ACTION_SEND || incoming.action == Intent.ACTION_SENDTO) {
+                        val uri: Uri? = incoming.data
+                        val schemeSpecific = uri?.schemeSpecificPart
+                        if (!schemeSpecific.isNullOrBlank()) {
+                            val threadIdForRecipient = (schemeSpecific.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL).let { if (it <= 0L) 1L else it }
+                            navController.navigate(Screen.Conversation.createRoute(threadIdForRecipient, schemeSpecific)) {
+                                popUpTo(Screen.Home.route) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        } else {
+                            navController.navigate(Screen.NewMessage.route) {
+                                popUpTo(Screen.Home.route) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                    pendingIntentEvent = null
+                }
+
                 LinearSmsNavGraph(
                     navController = navController,
                     isDefaultSmsApp = isDefaultSmsApp,
-                    onRequestDefaultSms = { promptDefaultSmsApp() },
+                    onRequestDefaultSms = { promptDefaultSmsApp(isUserInitiated = true) },
                     startDestination = startDestination
                 )
+
+                if (showRestrictedSettingsDialog && !isDefaultSmsApp) {
+                    RestrictedSettingsHelpDialog(
+                        onOpenAppInfo = { openAppInfoSettings() },
+                        onRetryDefaultSms = {
+                            showRestrictedSettingsDialog = false
+                            promptDefaultSmsApp(isUserInitiated = true)
+                        },
+                        onDismiss = { showRestrictedSettingsDialog = false }
+                    )
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        val wasDefault = isDefaultSmsApp
         isDefaultSmsApp = checkIsDefaultSmsApp()
+        if (isDefaultSmsApp && !wasDefault) {
+            showRestrictedSettingsDialog = false
+            requestOptionalNonSmsPermissions()
+        }
         if (hasReadSmsPermission()) {
             triggerBackgroundSync()
         }
@@ -112,6 +184,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        pendingIntentEvent = intent
     }
 
     private fun checkIsDefaultSmsApp(): Boolean {
@@ -129,7 +202,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun promptDefaultSmsApp() {
+    private fun promptDefaultSmsApp(isUserInitiated: Boolean) {
+        awaitingUserDefaultSmsPrompt = isUserInitiated
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = getSystemService(RoleManager::class.java)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
@@ -152,14 +226,30 @@ class MainActivity : ComponentActivity() {
             roleRequestLauncher.launch(intent)
         } catch (e: Exception) {
             android.util.Log.e("LinearSMS", "Failed to launch default SMS dialog", e)
+            awaitingUserDefaultSmsPrompt = false
+            if (isUserInitiated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                showRestrictedSettingsDialog = true
+            }
         }
     }
 
-    private fun requestRequiredPermissions() {
+    private fun openAppInfoSettings() {
+        runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+    }
+
+    /**
+     * Requests only non-SMS runtime permissions after Default SMS role is granted.
+     * Becoming the Default SMS App via RoleManager automatically grants READ_SMS,
+     * RECEIVE_SMS, and SEND_SMS without triggering standalone SMS permission prompts.
+     */
+    private fun requestOptionalNonSmsPermissions() {
         val permissions = mutableListOf(
-            Manifest.permission.READ_SMS,
-            Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.SEND_SMS,
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.READ_PHONE_STATE
         )
@@ -182,15 +272,20 @@ class MainActivity : ComponentActivity() {
 
         val threadId = intent.getLongExtra("threadId", -1L)
         if (threadId != -1L) {
-            val address = intent.getStringExtra("address") ?: ""
+            val rawAddr = intent.getStringExtra("address").orEmpty()
+            val address = if (rawAddr.isBlank() || rawAddr.equals("unknown", ignoreCase = true)) {
+                runCatching { repository.getAddressForThreadSync(threadId) }.getOrNull().orEmpty()
+            } else {
+                rawAddr
+            }
             return Screen.Conversation.createRoute(threadId, address)
         }
 
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SENDTO) {
-            val uri: Uri? = intent.data
-            val schemeSpecific = uri?.schemeSpecificPart
+            val schemeSpecific = intent.data?.schemeSpecificPart
             if (!schemeSpecific.isNullOrBlank()) {
-                val threadIdForRecipient = schemeSpecific.hashCode().toLong()
+                val threadIdForRecipient = (schemeSpecific.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL)
+                    .let { if (it <= 0L) 1L else it }
                 return Screen.Conversation.createRoute(threadIdForRecipient, schemeSpecific)
             }
             return Screen.NewMessage.route

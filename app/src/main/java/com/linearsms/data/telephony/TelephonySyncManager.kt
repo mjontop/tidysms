@@ -41,24 +41,21 @@ class TelephonySyncManager(private val context: Context) {
             )
 
             val selection = if (latestImportedDate != null && latestImportedDate > 0) {
-                "${Telephony.Sms.DATE} > ?"
+                "${Telephony.Sms.DATE} >= ?"
             } else {
                 null
             }
 
             val selectionArgs = if (latestImportedDate != null && latestImportedDate > 0) {
-                arrayOf(latestImportedDate.toString())
+                arrayOf((latestImportedDate - 10000L).coerceAtLeast(0L).toString())
             } else {
                 null
             }
 
-            val existingIds = if (selection == null) {
-                smsDao.getAllImportedTelephonyIds().toHashSet()
-            } else {
-                emptySet()
-            }
+            val existingIds = smsDao.getAllImportedTelephonyIds().toHashSet()
 
             val newEntities = mutableListOf<SmsMessageEntity>()
+            var insertedCount = 0
 
             runCatching {
                 contentResolver.query(
@@ -89,8 +86,26 @@ class TelephonySyncManager(private val context: Context) {
                         val isRead = cursor.getInt(readCol) == 1
                         val isSent = cursor.getInt(typeCol) == Telephony.Sms.MESSAGE_TYPE_SENT
 
-                        // Ensure threadId is non-zero so group-by never bundles distinct senders
-                        val threadId = if (rawThreadId > 0) rawThreadId else rawAddress.hashCode().toLong()
+                        // Check if this message was already cached by receivers (e.g. without telephonyId)
+                        val existing = smsDao.findExistingMessage(
+                            address = rawAddress,
+                            body = body,
+                            minDate = date - 5000L,
+                            maxDate = date + 5000L
+                        )
+                        if (existing != null) {
+                            if (existing.telephonyId == null || existing.telephonyId != telephonyId) {
+                                smsDao.updateTelephonyId(existing.id, telephonyId)
+                                existingIds.add(telephonyId)
+                            }
+                            continue
+                        }
+
+                        // Ensure threadId is positive non-zero so group-by never bundles distinct senders
+                        val threadId = if (rawThreadId > 0) rawThreadId else {
+                            val positiveHash = (rawAddress.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL)
+                            if (positiveHash <= 0L) 1L else positiveHash
+                        }
 
                         val category = categoryOverrides[rawAddress.trim()] ?: CategoryClassifier.classify(context, rawAddress)
                         val filterResult = FilterEngine.evaluate(rawAddress, body, activeRules)
@@ -112,10 +127,12 @@ class TelephonySyncManager(private val context: Context) {
                             extractedOtp = extractedOtp
                         )
 
+                        existingIds.add(telephonyId)
                         newEntities.add(entity)
 
                         if (newEntities.size >= 100) {
                             smsDao.insertMessages(newEntities)
+                            insertedCount += newEntities.size
                             newEntities.clear()
                         }
                     }
@@ -124,9 +141,11 @@ class TelephonySyncManager(private val context: Context) {
 
             if (newEntities.isNotEmpty()) {
                 smsDao.insertMessages(newEntities)
+                insertedCount += newEntities.size
+                newEntities.clear()
             }
 
-            return@withContext newEntities.size
+            return@withContext insertedCount
         } finally {
             syncMutex.unlock()
         }

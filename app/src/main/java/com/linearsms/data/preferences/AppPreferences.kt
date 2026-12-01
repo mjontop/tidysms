@@ -43,9 +43,18 @@ class AppPreferences private constructor(context: Context) {
         _themeMode.value = mode
     }
 
+    fun hasPromptedDefaultSmsOnLaunch(): Boolean {
+        return prefs.getBoolean(KEY_PROMPTED_DEFAULT_SMS, false)
+    }
+
+    fun setPromptedDefaultSmsOnLaunch(prompted: Boolean) {
+        prefs.edit().putBoolean(KEY_PROMPTED_DEFAULT_SMS, prompted).apply()
+    }
+
     companion object {
         private const val KEY_FONT_SIZE = "key_app_font_size"
         private const val KEY_THEME_MODE = "key_app_theme_mode"
+        private const val KEY_PROMPTED_DEFAULT_SMS = "key_prompted_default_sms_on_launch"
 
         @Volatile
         private var INSTANCE: AppPreferences? = null

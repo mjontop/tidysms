@@ -21,6 +21,9 @@ interface FilterRuleDao {
     @Query("SELECT * FROM filter_rules WHERE isEnabled = 1")
     suspend fun getActiveRules(): List<FilterRuleEntity>
 
+    @Query("SELECT * FROM filter_rules WHERE id = :ruleId LIMIT 1")
+    suspend fun getRuleById(ruleId: Long): FilterRuleEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRule(rule: FilterRuleEntity): Long
 

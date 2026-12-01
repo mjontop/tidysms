@@ -88,7 +88,8 @@ class SmsSender(private val context: Context) {
             }
 
             if (threadId <= 0L) {
-                threadId = cleanedAddress.hashCode().toLong()
+                val positiveHash = (cleanedAddress.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL)
+                threadId = if (positiveHash <= 0L) 1L else positiveHash
             }
 
             val overrideCategory = db.categoryDao().getOverrideForAddress(cleanedAddress)
