@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -127,7 +129,9 @@ fun HomeScreen(
     val currentThemeMode by appPreferences.themeMode.collectAsState()
 
     val searchQuery by viewModel.searchQuery.collectAsState()
-    val selectedFolder by viewModel.selectedFolder.collectAsState()
+    val selectedCategoryIds by viewModel.selectedCategoryIds.collectAsState()
+    val selectedRule by viewModel.selectedRule.collectAsState()
+    val showUnreadOnly by viewModel.showUnreadOnly.collectAsState()
     val filterRules by viewModel.filterRules.collectAsState()
     val currentConversations by viewModel.currentConversations.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -138,6 +142,17 @@ fun HomeScreen(
     val rawBusinessList by viewModel.rawBusinessConversations.collectAsState()
     val rawAllInboxList by viewModel.rawAllInboxConversations.collectAsState()
     val categories by viewModel.categories.collectAsState()
+
+    val appVersionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "1.0.0"
+    }
+    val customCategories = remember(categories) { categories.filter { !it.isBuiltIn } }
+    val allSelectableIds = remember(customCategories) {
+        setOf("PERSONAL", "BANKING", "BUSINESS") + customCategories.map { it.id }
+    }
+    val isAllInboxSelected = selectedRule == null && selectedCategoryIds.containsAll(allSelectableIds)
 
     var showChangeCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
@@ -179,13 +194,25 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
-                        Text(
-                            text = "Tidy SMS",
-                            color = TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Tidy SMS",
+                                color = TextPrimary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp
+                            )
+                            Text(
+                                text = "v$appVersionName",
+                                color = TextTertiary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Pure Signal. Zero Noise.",
@@ -223,65 +250,54 @@ fun HomeScreen(
 
                     AnimatedVisibility(visible = isInboxesExpanded) {
                         Column {
-                            DrawerFolderItem(
+                            DrawerCheckboxFolderItem(
                                 icon = Icons.Default.Person,
+                                emoji = null,
                                 label = "Personal",
                                 count = rawPersonalList.size,
-                                isSelected = selectedFolder is SelectedFolder.Personal,
-                                onClick = {
-                                    viewModel.selectFolder(SelectedFolder.Personal)
-                                    coroutineScope.launch { drawerState.close() }
-                                }
+                                isChecked = selectedRule == null && "PERSONAL" in selectedCategoryIds,
+                                onToggle = { viewModel.toggleCategorySelection("PERSONAL") }
                             )
 
-                            DrawerFolderItem(
+                            DrawerCheckboxFolderItem(
                                 icon = Icons.Default.AccountBalance,
+                                emoji = null,
                                 label = "Banking",
                                 count = rawBankingList.size,
-                                isSelected = selectedFolder is SelectedFolder.Banking,
-                                onClick = {
-                                    viewModel.selectFolder(SelectedFolder.Banking)
-                                    coroutineScope.launch { drawerState.close() }
-                                }
+                                isChecked = selectedRule == null && "BANKING" in selectedCategoryIds,
+                                onToggle = { viewModel.toggleCategorySelection("BANKING") }
                             )
 
-                            DrawerFolderItem(
+                            DrawerCheckboxFolderItem(
                                 icon = Icons.Default.BusinessCenter,
+                                emoji = null,
                                 label = "Business",
                                 count = rawBusinessList.size,
-                                isSelected = selectedFolder is SelectedFolder.Business,
-                                onClick = {
-                                    viewModel.selectFolder(SelectedFolder.Business)
-                                    coroutineScope.launch { drawerState.close() }
-                                }
+                                isChecked = selectedRule == null && "BUSINESS" in selectedCategoryIds,
+                                onToggle = { viewModel.toggleCategorySelection("BUSINESS") }
                             )
 
                             // Custom Categories created by user
-                            categories.filter { !it.isBuiltIn }.forEach { cat ->
-                                val count = rawAllInboxList.count { it.category == cat.id }
-                                val isSelected = selectedFolder is SelectedFolder.Custom &&
-                                        (selectedFolder as SelectedFolder.Custom).categoryId == cat.id
-                                DrawerEmojiFolderItem(
+                            customCategories.forEach { cat ->
+                                val count = rawAllInboxList.count { !it.isArchived && it.category == cat.id }
+                                DrawerCheckboxFolderItem(
+                                    icon = null,
                                     emoji = cat.emoji,
                                     label = cat.name,
                                     count = count,
-                                    isSelected = isSelected,
-                                    onClick = {
-                                        viewModel.selectFolder(SelectedFolder.Custom(cat.id, cat.name, cat.emoji))
-                                        coroutineScope.launch { drawerState.close() }
-                                    }
+                                    isChecked = selectedRule == null && cat.id in selectedCategoryIds,
+                                    onToggle = { viewModel.toggleCategorySelection(cat.id) }
                                 )
                             }
 
-                            DrawerFolderItem(
+                            val activeAllCount = rawAllInboxList.count { !it.isArchived }
+                            DrawerCheckboxFolderItem(
                                 icon = Icons.Default.AllInbox,
+                                emoji = null,
                                 label = "All Inbox",
-                                count = rawAllInboxList.size,
-                                isSelected = selectedFolder is SelectedFolder.AllInbox,
-                                onClick = {
-                                    viewModel.selectFolder(SelectedFolder.AllInbox)
-                                    coroutineScope.launch { drawerState.close() }
-                                }
+                                count = activeAllCount,
+                                isChecked = isAllInboxSelected,
+                                onToggle = { viewModel.toggleAllInbox() }
                             )
 
                             // + New Category Button
@@ -392,13 +408,12 @@ fun HomeScreen(
                                 }
                             } else {
                                 filterRules.forEach { rule ->
-                                    val isRuleSelected = selectedFolder is SelectedFolder.Rule &&
-                                            (selectedFolder as SelectedFolder.Rule).ruleId == rule.id
+                                    val isRuleSelected = selectedRule?.ruleId == rule.id
                                     DrawerRuleItem(
                                         rule = rule,
                                         isSelected = isRuleSelected,
                                         onClick = {
-                                            viewModel.selectFolder(SelectedFolder.Rule(rule.id, rule.name))
+                                            viewModel.selectRule(rule.id, rule.name)
                                             coroutineScope.launch { drawerState.close() }
                                         },
                                         onRename = {
@@ -761,15 +776,31 @@ fun HomeScreen(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        // 2. Dynamic Title based on selected folder/rule
+                        // 2. Dynamic Title based on selected categories/rule
                         Column(modifier = Modifier.weight(1f)) {
-                            val title = when (val folder = selectedFolder) {
-                                SelectedFolder.Personal -> "Personal"
-                                SelectedFolder.Banking -> "Banking"
-                                SelectedFolder.Business -> "Business"
-                                is SelectedFolder.Custom -> "${folder.emoji} ${folder.categoryName}"
-                                SelectedFolder.AllInbox -> "All Inbox"
-                                is SelectedFolder.Rule -> folder.ruleName
+                            val title = remember(selectedRule, selectedCategoryIds, isAllInboxSelected, customCategories) {
+                                val rule = selectedRule
+                                if (rule != null) {
+                                    rule.ruleName
+                                } else if (isAllInboxSelected) {
+                                    "All Inbox"
+                                } else {
+                                    val labels = mutableListOf<String>()
+                                    if ("PERSONAL" in selectedCategoryIds) labels.add("Personal")
+                                    if ("BANKING" in selectedCategoryIds) labels.add("Banking")
+                                    if ("BUSINESS" in selectedCategoryIds) labels.add("Business")
+                                    customCategories.forEach { cat ->
+                                        if (cat.id in selectedCategoryIds) {
+                                            labels.add("${cat.emoji} ${cat.name}")
+                                        }
+                                    }
+                                    when (labels.size) {
+                                        0 -> "Personal"
+                                        1 -> labels.first()
+                                        2 -> "${labels[0]} & ${labels[1]}"
+                                        else -> "${labels.size} Categories"
+                                    }
+                                }
                             }
                             Text(
                                 text = title,
@@ -781,6 +812,30 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        // 2b. Unread Only / Showing All Toggle
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (showUnreadOnly) LinearAccent.copy(alpha = 0.16f) else ObsidianCard)
+                                .border(
+                                    1.dp,
+                                    if (showUnreadOnly) LinearAccent else ObsidianBorder,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { viewModel.toggleShowUnreadOnly() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (showUnreadOnly) "Unread Only" else "Showing All",
+                                color = if (showUnreadOnly) LinearAccent else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
 
                         // 3. Search Icon Button
                         IconButton(
@@ -824,8 +879,7 @@ fun HomeScreen(
                 }
 
                 // Filter Active Chip Bar (if viewing a custom silent rule)
-                if (selectedFolder is SelectedFolder.Rule) {
-                    val activeRule = selectedFolder as SelectedFolder.Rule
+                selectedRule?.let { activeRule ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -853,7 +907,7 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         IconButton(
-                            onClick = { viewModel.selectFolder(SelectedFolder.Personal) },
+                            onClick = { viewModel.clearSelectedRule() },
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
@@ -868,13 +922,14 @@ fun HomeScreen(
                 }
 
                 // Main Conversations Content List
-                val emptyMessage = when (val folder = selectedFolder) {
-                    SelectedFolder.Personal -> "No personal messages\nContacts and mobile numbers will appear here"
-                    SelectedFolder.Banking -> "No banking messages\nVerified bank alerts & financial notifications will appear here"
-                    SelectedFolder.Business -> "No business messages\nTRAI headers & service alerts will appear here"
-                    is SelectedFolder.Custom -> "No messages in ${folder.categoryName}\nMessages moved to this category will appear here"
-                    SelectedFolder.AllInbox -> "No messages found in your inbox"
-                    is SelectedFolder.Rule -> "No silenced messages for \"${folder.ruleName}\"\nMessages matching this filter rule will appear here"
+                val emptyMessage = when {
+                    showUnreadOnly -> "No unread messages\nTap \"Unread Only\" to show all conversations"
+                    selectedRule != null -> "No silenced messages for \"${selectedRule!!.ruleName}\"\nMessages matching this filter rule will appear here"
+                    isAllInboxSelected -> "No messages found in your inbox"
+                    selectedCategoryIds == setOf("PERSONAL") -> "No personal messages\nContacts and mobile numbers will appear here"
+                    selectedCategoryIds == setOf("BANKING") -> "No banking messages\nVerified bank alerts & financial notifications will appear here"
+                    selectedCategoryIds == setOf("BUSINESS") -> "No business messages\nTRAI headers & service alerts will appear here"
+                    else -> "No messages found in the selected categories"
                 }
 
                 ConversationListPage(
@@ -1014,6 +1069,87 @@ private fun DrawerSectionHeader(title: String) {
 }
 
 @Composable
+private fun DrawerCheckboxFolderItem(
+    icon: ImageVector?,
+    emoji: String?,
+    label: String,
+    count: Int?,
+    isChecked: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isChecked) ObsidianCard else ObsidianSurface)
+            .clickable(onClick = onToggle)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isChecked) LinearAccent else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        } else if (!emoji.isNullOrBlank()) {
+            Text(
+                text = emoji,
+                fontSize = 16.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isChecked) TextPrimary else TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (count != null && count > 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isChecked) LinearAccent.copy(alpha = 0.15f) else ObsidianCard)
+                    .border(
+                        1.dp,
+                        if (isChecked) LinearAccent.copy(alpha = 0.6f) else ObsidianBorder,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 7.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "$count",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isChecked) LinearAccent else TextTertiary
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
+        Checkbox(
+            checked = isChecked,
+            onCheckedChange = { onToggle() },
+            colors = CheckboxDefaults.colors(
+                checkedColor = LinearAccent,
+                uncheckedColor = TextTertiary,
+                checkmarkColor = PureBlack
+            ),
+            modifier = Modifier.size(34.dp)
+        )
+    }
+}
+
+@Composable
 private fun DrawerFolderItem(
     icon: ImageVector,
     label: String,
@@ -1028,63 +1164,6 @@ private fun DrawerFolderItem(
                 contentDescription = null,
                 tint = if (isSelected) LinearAccent else TextSecondary,
                 modifier = Modifier.size(18.dp)
-            )
-        },
-        label = {
-            Text(
-                text = label,
-                fontSize = 13.5.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isSelected) TextPrimary else TextSecondary
-            )
-        },
-        badge = if (count != null && count > 0) {
-            {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) LinearAccent.copy(alpha = 0.15f) else ObsidianCard)
-                        .border(
-                            1.dp,
-                            if (isSelected) LinearAccent.copy(alpha = 0.6f) else ObsidianBorder,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 7.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = "$count",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) LinearAccent else TextTertiary
-                    )
-                }
-            }
-        } else null,
-        selected = isSelected,
-        onClick = onClick,
-        colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = ObsidianCard,
-            unselectedContainerColor = ObsidianSurface
-        ),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-    )
-}
-
-@Composable
-private fun DrawerEmojiFolderItem(
-    emoji: String,
-    label: String,
-    count: Int?,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    NavigationDrawerItem(
-        icon = {
-            Text(
-                text = emoji,
-                fontSize = 16.sp
             )
         },
         label = {

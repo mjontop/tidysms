@@ -109,6 +109,20 @@ interface SmsDao {
             SELECT id FROM (
                 SELECT id, MAX(date) 
                 FROM messages 
+                WHERE isArchived = 0 AND category IN (:categories) 
+                GROUP BY address
+            )
+        )
+        ORDER BY date DESC
+    """)
+    fun getActiveConversationsByCategories(categories: List<String>): Flow<List<SmsMessageEntity>>
+
+    @Query("""
+        SELECT * FROM messages 
+        WHERE id IN (
+            SELECT id FROM (
+                SELECT id, MAX(date) 
+                FROM messages 
                 WHERE isArchived = 1
                 GROUP BY address
             )

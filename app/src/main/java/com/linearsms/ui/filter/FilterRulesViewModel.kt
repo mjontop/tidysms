@@ -14,6 +14,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ImportBackupResult(
+    val rulesCount: Int,
+    val categoriesCount: Int,
+    val overridesCount: Int
+) {
+    val totalCount: Int get() = rulesCount + categoriesCount + overridesCount
+
+    fun summaryMessage(): String {
+        val parts = mutableListOf<String>()
+        if (rulesCount > 0) parts.add("$rulesCount rule${if (rulesCount == 1) "" else "s"}")
+        if (categoriesCount > 0) parts.add("$categoriesCount categor${if (categoriesCount == 1) "y" else "ies"}")
+        if (overridesCount > 0) parts.add("$overridesCount sender mapping${if (overridesCount == 1) "" else "s"}")
+        return if (parts.isEmpty()) "No new items to import" else "Imported ${parts.joinToString(", ")}"
+    }
+}
+
 class FilterRulesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SmsRepository(application)
@@ -65,15 +81,37 @@ class FilterRulesViewModel(application: Application) : AndroidViewModel(applicat
 
     suspend fun exportRulesJson(): String = withContext(Dispatchers.IO) {
         val currentRules = repository.getAllFilterRulesList()
-        FilterConfigManager.exportToJson(currentRules)
+        val customCategories = repository.getCustomCategoriesList()
+        val senderOverrides = repository.getAllCategoryOverridesList()
+        FilterConfigManager.exportToJson(currentRules, customCategories, senderOverrides)
     }
 
-    suspend fun importRulesJson(jsonString: String): Int = withContext(Dispatchers.IO) {
-        val existing = repository.getAllFilterRulesList()
-        val parsed = FilterConfigManager.parseJson(jsonString, existing)
-        if (parsed.isNotEmpty()) {
-            repository.addFilterRules(parsed)
+    suspend fun importRulesJson(jsonString: String): ImportBackupResult = withContext(Dispatchers.IO) {
+        val existingRules = repository.getAllFilterRulesList()
+        val existingCategories = repository.getCustomCategoriesList()
+        val existingOverrides = repository.getAllCategoryOverridesList()
+
+        val parsed = FilterConfigManager.parseBackupJson(
+            jsonString = jsonString,
+            existingRules = existingRules,
+            existingCategories = existingCategories,
+            existingOverrides = existingOverrides
+        )
+
+        if (parsed.rules.isNotEmpty()) {
+            repository.addFilterRules(parsed.rules)
         }
-        parsed.size
+        if (parsed.customCategories.isNotEmpty() || parsed.senderCategoryOverrides.isNotEmpty()) {
+            repository.restoreCategoriesAndOverrides(
+                parsed.customCategories,
+                parsed.senderCategoryOverrides
+            )
+        }
+
+        ImportBackupResult(
+            rulesCount = parsed.rules.size,
+            categoriesCount = parsed.customCategories.size,
+            overridesCount = parsed.senderCategoryOverrides.size
+        )
     }
 }

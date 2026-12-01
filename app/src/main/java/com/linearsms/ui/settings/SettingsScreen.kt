@@ -206,8 +206,8 @@ fun SettingsScreen(
             // 2. Silent Filter Rules
             SettingsItemCard(
                 icon = Icons.Default.FilterList,
-                title = "Silent Filter Rules",
-                subtitle = "Custom rules, keyword filtering, and JSON export/import",
+                title = "Silent Filter Rules & Backup",
+                subtitle = "Custom rules, category backup, and Tidy SMS JSON export/import",
                 onClick = onNavigateToFilterRules
             )
 

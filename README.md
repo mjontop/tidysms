@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.0-indigo.svg?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/Version-1.0.1-indigo.svg?style=flat-square" alt="Version 1.0.1" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26+)-blue.svg?style=flat-square" alt="Platform Android 8.0+" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.0-purple.svg?style=flat-square" alt="Kotlin 2.0" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_Material_3-black.svg?style=flat-square" alt="Jetpack Compose" />
@@ -106,7 +106,7 @@ com.linearsms
    ./gradlew assembleDebug
    ```
 
-3. **Set up persistent release signing (one-time) & build signed Release APK (`tidysms-1.0.0.apk`):**
+3. **Set up persistent release signing (one-time) & build signed Release APK (`tidysms-1.0.1.apk`):**
    - Windows (PowerShell):
      ```powershell
      .\scripts\generate-release-keystore.ps1
@@ -119,14 +119,14 @@ com.linearsms
      ```
    The signed release APK and its `SHA256SUMS.txt` will be generated at:
    ```
-   app/build/outputs/apk/release/tidysms-1.0.0.apk
+   app/build/outputs/apk/release/tidysms-1.0.1.apk
    app/build/outputs/apk/release/SHA256SUMS.txt
    ```
    *(Do not commit `release.keystore` or `keystore.properties`—both are gitignored.)*
 
 4. **Install to Connected Device:**
    ```bash
-   adb install -r app/build/outputs/apk/release/tidysms-1.0.0.apk
+   adb install -r app/build/outputs/apk/release/tidysms-1.0.1.apk
    ```
 
 5. **Set as Default SMS App:**
@@ -144,8 +144,8 @@ Then build and publish a signed release APK directly from the GitHub web interfa
 1. Navigate to the **Actions** tab on your GitHub repository.
 2. In the left sidebar, click **Build & Publish Release APK**.
 3. Click the **Run workflow** dropdown on the right.
-4. Enter the **Release Tag** (e.g., `v1.0.0`), **Release Title**, and optional changelog notes.
-5. Click **Run workflow**. The CI will compile the project, sign `tidysms-1.0.0.apk` with your persistent release key, verify the APK with `apksigner`, generate `SHA256SUMS.txt`, and publish both to your repository's **Releases** section along with the signing certificate's SHA-256 fingerprint.
+4. Enter the **Release Tag** (e.g., `v1.0.1`), **Release Title**, and optional changelog notes.
+5. Click **Run workflow**. The CI will compile the project, sign `tidysms-1.0.1.apk` with your persistent release key, verify the APK with `apksigner`, generate `SHA256SUMS.txt`, and publish both to your repository's **Releases** section along with the signing certificate's SHA-256 fingerprint.
 
 ### 📱 Sideloading & Android Security Notes
 

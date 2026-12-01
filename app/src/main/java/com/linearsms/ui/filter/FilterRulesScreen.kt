@@ -114,7 +114,7 @@ fun FilterRulesScreen(
         if (uri != null && pendingExportJson.isNotEmpty()) {
             val success = FilterConfigManager.writeJsonToUri(context, uri, pendingExportJson)
             if (success) {
-                Toast.makeText(context, "Exported filters to file successfully", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Exported Tidy SMS backup successfully", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(context, "Failed to write file", Toast.LENGTH_SHORT).show()
             }
@@ -128,8 +128,8 @@ fun FilterRulesScreen(
             coroutineScope.launch {
                 val json = FilterConfigManager.readJsonFromUri(context, uri)
                 if (!json.isNullOrBlank()) {
-                    val count = viewModel.importRulesJson(json)
-                    Toast.makeText(context, "Imported $count rules from file", Toast.LENGTH_SHORT).show()
+                    val result = viewModel.importRulesJson(json)
+                    Toast.makeText(context, result.summaryMessage(), Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Could not read JSON file", Toast.LENGTH_SHORT).show()
                 }
@@ -195,7 +195,7 @@ fun FilterRulesScreen(
                                     .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Export Rules (JSON)", color = TextPrimary, fontSize = 14.sp) },
+                                    text = { Text("Export Backup (JSON)", color = TextPrimary, fontSize = 14.sp) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.FileDownload,
@@ -356,12 +356,12 @@ fun FilterRulesScreen(
                 onDismissRequest = { showExportOptionsDialog = false },
                 containerColor = ObsidianSurface,
                 title = {
-                    Text("Export Filter Rules", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Export Tidy SMS Backup", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 },
                 text = {
                     Column {
                         Text(
-                            text = "Export ${rules.size} filter rules as JSON to share or transfer to another device.",
+                            text = "Export ${rules.size} filter rules, custom categories, and sender category mappings as JSON.",
                             color = TextSecondary,
                             fontSize = 13.sp
                         )
@@ -375,7 +375,7 @@ fun FilterRulesScreen(
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     showExportOptionsDialog = false
-                                    createDocumentLauncher.launch("linearsms_filters.json")
+                                    createDocumentLauncher.launch("tidysms_backup.json")
                                 }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
                         ) {
@@ -393,7 +393,7 @@ fun FilterRulesScreen(
                                 .clickable {
                                     showExportOptionsDialog = false
                                     val intent = FilterConfigManager.createShareIntent(pendingExportJson)
-                                    context.startActivity(android.content.Intent.createChooser(intent, "Share Filter Rules"))
+                                    context.startActivity(android.content.Intent.createChooser(intent, "Share Tidy SMS Backup"))
                                 }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
                         ) {
@@ -411,7 +411,7 @@ fun FilterRulesScreen(
                                 .clickable {
                                     showExportOptionsDialog = false
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Tidy SMS Rules", pendingExportJson))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Tidy SMS Backup", pendingExportJson))
                                     Toast.makeText(context, "Copied JSON to clipboard", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(vertical = 10.dp, horizontal = 8.dp)
@@ -442,7 +442,7 @@ fun FilterRulesScreen(
                 text = {
                     Column {
                         Text(
-                            text = "Paste exported filter rules JSON content below:",
+                            text = "Paste exported Tidy SMS backup JSON content below:",
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -473,8 +473,8 @@ fun FilterRulesScreen(
                         onClick = {
                             if (pastedText.isNotBlank()) {
                                 coroutineScope.launch {
-                                    val count = viewModel.importRulesJson(pastedText)
-                                    Toast.makeText(context, "Imported $count rules", Toast.LENGTH_SHORT).show()
+                                    val result = viewModel.importRulesJson(pastedText)
+                                    Toast.makeText(context, result.summaryMessage(), Toast.LENGTH_SHORT).show()
                                     showPasteImportDialog = false
                                 }
                             }

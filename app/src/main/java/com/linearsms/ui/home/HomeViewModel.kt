@@ -44,8 +44,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSplashVisible = MutableStateFlow(true)
     val isSplashVisible: StateFlow<Boolean> = _isSplashVisible.asStateFlow()
 
-    private val _selectedFolder = MutableStateFlow<SelectedFolder>(SelectedFolder.Personal)
-    val selectedFolder: StateFlow<SelectedFolder> = _selectedFolder.asStateFlow()
+    private val _selectedCategoryIds = MutableStateFlow(setOf("PERSONAL", "BANKING"))
+    val selectedCategoryIds: StateFlow<Set<String>> = _selectedCategoryIds.asStateFlow()
+
+    private val _selectedRule = MutableStateFlow<SelectedFolder.Rule?>(null)
+    val selectedRule: StateFlow<SelectedFolder.Rule?> = _selectedRule.asStateFlow()
+
+    private val _showUnreadOnly = MutableStateFlow(false)
+    val showUnreadOnly: StateFlow<Boolean> = _showUnreadOnly.asStateFlow()
 
     // Active & all filter rules
     val filterRules: StateFlow<List<FilterRuleEntity>> = repository.getAllFilterRules()
@@ -72,23 +78,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.getAllConversations()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Currently active conversations based on selected folder & search query
+    // Currently active conversations based on selected categories/rule, search query & unread filter
     @OptIn(ExperimentalCoroutinesApi::class)
     val currentConversations: StateFlow<List<ConversationSummary>> =
         combine(
-            _selectedFolder.flatMapLatest { folder ->
-                when (folder) {
-                    SelectedFolder.Personal -> repository.getConversationsByCategory("PERSONAL")
-                    SelectedFolder.Banking -> repository.getConversationsByCategory("BANKING")
-                    SelectedFolder.Business -> repository.getConversationsByCategory("BUSINESS")
-                    is SelectedFolder.Custom -> repository.getConversationsByCategory(folder.categoryId)
-                    SelectedFolder.AllInbox -> repository.getAllConversations()
-                    is SelectedFolder.Rule -> repository.getConversationsByRule(folder.ruleId)
+            combine(_selectedCategoryIds, _selectedRule) { categoryIds, rule ->
+                categoryIds to rule
+            }.flatMapLatest { (categoryIds, rule) ->
+                if (rule != null) {
+                    repository.getConversationsByRule(rule.ruleId)
+                } else {
+                    repository.getConversationsByCategories(categoryIds.toList())
                 }
             },
-            _searchQuery
-        ) { list, query ->
-            filterConversations(list, query)
+            _searchQuery,
+            _showUnreadOnly
+        ) { list, query, unreadOnly ->
+            filterConversations(list, query, unreadOnly)
         }.onEach {
             _isLoading.value = false
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -97,13 +103,46 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         checkAndSync()
     }
 
-    fun selectFolder(folder: SelectedFolder) {
-        _selectedFolder.value = folder
-        if (folder is SelectedFolder.Rule) {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                repository.applyRuleByIdRetroactively(folder.ruleId)
+    fun allSelectableCategoryIds(): Set<String> {
+        val customIds = categories.value.filter { !it.isBuiltIn }.map { it.id }
+        return setOf("PERSONAL", "BANKING", "BUSINESS") + customIds
+    }
+
+    fun toggleCategorySelection(categoryId: String) {
+        _selectedRule.value = null
+        val updated = _selectedCategoryIds.value.toMutableSet()
+        if (!updated.add(categoryId)) {
+            updated.remove(categoryId)
+            if (updated.isEmpty()) {
+                updated.add("PERSONAL")
             }
         }
+        _selectedCategoryIds.value = updated
+    }
+
+    fun toggleAllInbox() {
+        _selectedRule.value = null
+        val allIds = allSelectableCategoryIds()
+        _selectedCategoryIds.value = if (_selectedCategoryIds.value.containsAll(allIds)) {
+            setOf("PERSONAL")
+        } else {
+            allIds
+        }
+    }
+
+    fun selectRule(ruleId: Long, ruleName: String) {
+        _selectedRule.value = SelectedFolder.Rule(ruleId, ruleName)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            repository.applyRuleByIdRetroactively(ruleId)
+        }
+    }
+
+    fun clearSelectedRule() {
+        _selectedRule.value = null
+    }
+
+    fun toggleShowUnreadOnly() {
+        _showUnreadOnly.value = !_showUnreadOnly.value
     }
 
     fun setSendersCategoryByThreadIds(threadIds: List<Long>, categoryId: String) {
@@ -128,9 +167,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteCustomCategory(categoryId: String) {
         viewModelScope.launch {
             repository.deleteCustomCategory(categoryId)
-            val current = _selectedFolder.value
-            if (current is SelectedFolder.Custom && current.categoryId == categoryId) {
-                _selectedFolder.value = SelectedFolder.Personal
+            val current = _selectedCategoryIds.value.toMutableSet()
+            if (current.remove(categoryId)) {
+                if (current.isEmpty()) current.add("PERSONAL")
+                _selectedCategoryIds.value = current
             }
         }
     }
@@ -140,9 +180,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val trimmed = newName.trim()
             if (trimmed.isNotBlank()) {
                 repository.renameFilterRule(ruleId, trimmed)
-                val current = _selectedFolder.value
-                if (current is SelectedFolder.Rule && current.ruleId == ruleId) {
-                    _selectedFolder.value = SelectedFolder.Rule(ruleId, trimmed)
+                val current = _selectedRule.value
+                if (current != null && current.ruleId == ruleId) {
+                    _selectedRule.value = SelectedFolder.Rule(ruleId, trimmed)
                 }
             }
         }
@@ -231,15 +271,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun filterConversations(
         list: List<ConversationSummary>,
-        query: String
+        query: String,
+        unreadOnly: Boolean
     ): List<ConversationSummary> {
-        if (query.isBlank()) return list
+        val base = if (unreadOnly) list.filter { it.unreadCount > 0 } else list
+        if (query.isBlank()) return base
         val trimmed = query.trim()
-        return list.filter { item ->
+        return base.filter { item ->
             item.senderDisplayName?.contains(trimmed, ignoreCase = true) == true ||
-            item.senderAddress.contains(trimmed, ignoreCase = true) ||
-            item.snippet.contains(trimmed, ignoreCase = true) ||
-            item.extractedOtp?.contains(trimmed, ignoreCase = true) == true
+                item.senderAddress.contains(trimmed, ignoreCase = true) ||
+                item.snippet.contains(trimmed, ignoreCase = true) ||
+                item.extractedOtp?.contains(trimmed, ignoreCase = true) == true
         }
     }
 }

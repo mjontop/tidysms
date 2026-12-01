@@ -61,6 +61,8 @@ import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
@@ -138,7 +140,7 @@ import com.linearsms.ui.theme.TextSecondary
 import com.linearsms.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ConversationScreen(
     threadId: Long,
@@ -165,6 +167,7 @@ fun ConversationScreen(
     val imeBottom = WindowInsets.ime.getBottom(density)
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
+    var showContactHeaderMenu by remember { mutableStateOf(false) }
 
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -242,70 +245,86 @@ fun ConversationScreen(
                 Column {
                     TopAppBar(
                         title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val effectiveAddress = remember(address, messages) {
-                                    if (address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
-                                        address
-                                    } else {
-                                        messages.firstOrNull { it.address.isNotBlank() && !it.address.equals("unknown", ignoreCase = true) }?.address ?: address
-                                    }
+                            val effectiveAddress = remember(address, messages) {
+                                if (address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
+                                    address
+                                } else {
+                                    messages.firstOrNull { it.address.isNotBlank() && !it.address.equals("unknown", ignoreCase = true) }?.address ?: address
                                 }
-                                val contactDetails = remember(effectiveAddress) {
-                                    com.linearsms.data.telephony.ContactHelper.getContactDetails(context, effectiveAddress)
-                                }
-                                val contactPhotoBitmap = remember(contactDetails.photoUri) {
-                                    if (!contactDetails.photoUri.isNullOrBlank()) {
-                                        try {
-                                            val uri = Uri.parse(contactDetails.photoUri)
-                                            context.contentResolver.openInputStream(uri)?.use { stream ->
-                                                BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                                            }
-                                        } catch (_: Exception) {
-                                            null
+                            }
+                            val contactDetails = remember(effectiveAddress) {
+                                com.linearsms.data.telephony.ContactHelper.getContactDetails(context, effectiveAddress)
+                            }
+                            val contactPhotoBitmap = remember(contactDetails.photoUri) {
+                                if (!contactDetails.photoUri.isNullOrBlank()) {
+                                    try {
+                                        val uri = Uri.parse(contactDetails.photoUri)
+                                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
                                         }
-                                    } else null
-                                }
-                                val contactName = messages.firstOrNull()?.contactName
-                                    ?: contactDetails.name ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, effectiveAddress)
-
-                                // Contact DP (Avatar)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(ObsidianCard)
-                                        .border(1.dp, ObsidianBorder, CircleShape)
-                                ) {
-                                    if (contactPhotoBitmap != null) {
-                                        Image(
-                                            bitmap = contactPhotoBitmap,
-                                            contentDescription = contactName ?: effectiveAddress,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                        )
-                                    } else {
-                                        val initial = getSenderInitial(contactName, effectiveAddress)
-                                        Text(
-                                            text = initial,
-                                            color = TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                    } catch (_: Exception) {
+                                        null
                                     }
-                                }
+                                } else null
+                            }
+                            val contactName = (messages.firstOrNull()?.contactName
+                                ?: contactDetails.name
+                                ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, effectiveAddress))
+                                ?.takeIf { it.isNotBlank() && !it.equals(effectiveAddress, ignoreCase = true) }
+                            val isSavedContact = !contactName.isNullOrBlank() && !contactDetails.lookupUri.isNullOrBlank()
 
-                                Spacer(modifier = Modifier.width(10.dp))
+                            Box {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { showContactHeaderMenu = true }
+                                        )
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                ) {
+                                    // Contact DP (Avatar)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(ObsidianCard)
+                                            .border(1.dp, ObsidianBorder, CircleShape)
+                                    ) {
+                                        if (contactPhotoBitmap != null) {
+                                            Image(
+                                                bitmap = contactPhotoBitmap,
+                                                contentDescription = contactName ?: effectiveAddress,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        } else {
+                                            val initial = getSenderInitial(contactName, effectiveAddress)
+                                            Text(
+                                                text = initial,
+                                                color = TextPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
 
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(10.dp))
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Text(
                                             text = contactName ?: effectiveAddress,
                                             color = TextPrimary,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (isSenderSilenced) {
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -317,13 +336,91 @@ fun ConversationScreen(
                                             )
                                         }
                                     }
-                                    if (contactName != null && !contactName.equals(effectiveAddress, ignoreCase = true)) {
-                                        Text(
-                                            text = effectiveAddress,
-                                            color = TextTertiary,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                }
+
+                                DropdownMenu(
+                                    expanded = showContactHeaderMenu,
+                                    onDismissRequest = { showContactHeaderMenu = false },
+                                    modifier = Modifier
+                                        .background(ObsidianCard)
+                                        .border(1.dp, ObsidianBorder, RoundedCornerShape(8.dp))
+                                ) {
+                                    if (!contactName.isNullOrBlank()) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "Copy Name",
+                                                    color = TextPrimary,
+                                                    fontSize = 14.sp
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = null,
+                                                    tint = LinearAccent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showContactHeaderMenu = false
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Contact Name", contactName))
+                                                Toast.makeText(context, "Name copied", Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
+                                    }
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (!contactName.isNullOrBlank()) "Copy Phone Number" else "Copy Number",
+                                                color = TextPrimary,
+                                                fontSize = 14.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Phone,
+                                                contentDescription = null,
+                                                tint = LinearAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showContactHeaderMenu = false
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Phone Number", effectiveAddress))
+                                            Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+
+                                    if (isSavedContact) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "View Contact",
+                                                    color = TextPrimary,
+                                                    fontSize = 14.sp
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = LinearAccent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showContactHeaderMenu = false
+                                                runCatching {
+                                                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(contactDetails.lookupUri))
+                                                    context.startActivity(viewIntent)
+                                                }.onFailure {
+                                                    Toast.makeText(context, "Unable to open Contacts app", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
                                         )
                                     }
                                 }

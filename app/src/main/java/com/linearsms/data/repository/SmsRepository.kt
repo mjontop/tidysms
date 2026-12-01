@@ -99,6 +99,15 @@ class SmsRepository(private val context: Context) {
         }
     }
 
+    fun getConversationsByCategories(categories: List<String>): Flow<List<ConversationSummary>> {
+        if (categories.isEmpty()) {
+            return kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+        return combine(smsDao.getActiveConversationsByCategories(categories), _pinnedThreadIds) { entities, pinned ->
+            mapToSummaries(entities, pinned)
+        }
+    }
+
     fun getAllConversations(): Flow<List<ConversationSummary>> {
         return combine(smsDao.getAllConversations(), _pinnedThreadIds) { entities, pinned ->
             mapToSummaries(entities, pinned)
@@ -281,7 +290,7 @@ class SmsRepository(private val context: Context) {
     suspend fun addFilterRule(rule: FilterRuleEntity): Long {
         val ruleId = filterRuleDao.insertRule(rule)
         applyRuleRetroactively(rule.copy(id = ruleId))
-        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+        backupAllConfig()
         return ruleId
     }
 
@@ -292,7 +301,7 @@ class SmsRepository(private val context: Context) {
                 applyRuleRetroactively(rules[index].copy(id = id))
             }
         }
-        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+        backupAllConfig()
         return ruleIds
     }
 
@@ -345,7 +354,7 @@ class SmsRepository(private val context: Context) {
         for (r in activeRules) {
             applyRuleRetroactively(r)
         }
-        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+        backupAllConfig()
     }
 
     suspend fun toggleFilterRule(ruleId: Long, isEnabled: Boolean) {
@@ -359,14 +368,14 @@ class SmsRepository(private val context: Context) {
                 applyRuleRetroactively(r)
             }
         }
-        FilterBackupManager.backupRules(context, getAllFilterRulesList())
+        backupAllConfig()
     }
 
     suspend fun renameFilterRule(ruleId: Long, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isNotBlank()) {
             filterRuleDao.renameRule(ruleId, trimmed)
-            FilterBackupManager.backupRules(context, getAllFilterRulesList())
+            backupAllConfig()
         }
     }
 
@@ -383,6 +392,38 @@ class SmsRepository(private val context: Context) {
     // Custom Categories & Sender Overrides
     fun getAllCategories(): Flow<List<CustomCategoryEntity>> = categoryDao.getAllCategories()
 
+    suspend fun getCustomCategoriesList(): List<CustomCategoryEntity> =
+        categoryDao.getAllCategoriesSync().filter { !it.isBuiltIn }
+
+    suspend fun getAllCategoryOverridesList(): List<SenderCategoryOverrideEntity> =
+        categoryDao.getAllOverridesSync()
+
+    suspend fun restoreCategoriesAndOverrides(
+        categories: List<CustomCategoryEntity>,
+        overrides: List<SenderCategoryOverrideEntity>
+    ): Int {
+        if (categories.isNotEmpty()) {
+            categoryDao.insertCategories(categories)
+        }
+        if (overrides.isNotEmpty()) {
+            categoryDao.insertOverrides(overrides)
+        }
+        if (categories.isNotEmpty() || overrides.isNotEmpty()) {
+            reclassifyExistingMessages()
+            backupAllConfig()
+        }
+        return categories.size + overrides.size
+    }
+
+    suspend fun backupAllConfig() {
+        FilterBackupManager.backupConfig(
+            context = context,
+            rules = getAllFilterRulesList(),
+            customCategories = getCustomCategoriesList(),
+            senderOverrides = getAllCategoryOverridesList()
+        )
+    }
+
     suspend fun createCustomCategory(name: String, emoji: String): CustomCategoryEntity {
         val id = "cat_" + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
         val entity = CustomCategoryEntity(
@@ -392,6 +433,7 @@ class SmsRepository(private val context: Context) {
             isBuiltIn = false
         )
         categoryDao.insertCategory(entity)
+        backupAllConfig()
         return entity
     }
 
@@ -403,12 +445,14 @@ class SmsRepository(private val context: Context) {
             val defaultCat = CategoryClassifier.classify(context, addr)
             smsDao.updateCategoryForAddress(addr, defaultCat)
         }
+        backupAllConfig()
     }
 
     suspend fun setSenderCategory(address: String, categoryId: String) {
         val cleaned = address.trim()
         categoryDao.insertOverride(SenderCategoryOverrideEntity(senderAddress = cleaned, categoryId = categoryId))
         smsDao.updateCategoryForAddress(cleaned, categoryId)
+        backupAllConfig()
     }
 
     suspend fun setSendersCategory(addresses: List<String>, categoryId: String) {
@@ -416,6 +460,7 @@ class SmsRepository(private val context: Context) {
         val overrides = cleaned.map { SenderCategoryOverrideEntity(senderAddress = it, categoryId = categoryId) }
         categoryDao.insertOverrides(overrides)
         smsDao.updateCategoryForAddresses(cleaned, categoryId)
+        backupAllConfig()
     }
 
     fun getSenderCategory(address: String): Flow<String?> = categoryDao.getOverrideForAddressFlow(address.trim())
