@@ -18,6 +18,8 @@ data class LinearColorPalette(
     val otpBadgeBg: Color,
     val otpBadgeText: Color,
     val otpBadgeBorder: Color,
+    val outgoingBubbleBg: Color,
+    val outgoingBubbleBorder: Color,
     val isDark: Boolean
 )
 
@@ -35,6 +37,8 @@ val DarkLinearPalette = LinearColorPalette(
     otpBadgeBg = Color(0xFF1E1E2E),
     otpBadgeText = Color(0xFF818CF8),
     otpBadgeBorder = Color(0xFF3730A3),
+    outgoingBubbleBg = Color(0xFF1B213C),   // Deep Obsidian-Blue for sent messages
+    outgoingBubbleBorder = Color(0xFF343F76),
     isDark = true
 )
 
@@ -52,6 +56,8 @@ val LightLinearPalette = LinearColorPalette(
     otpBadgeBg = Color(0xFFEEF2FF),
     otpBadgeText = Color(0xFF4338CA),
     otpBadgeBorder = Color(0xFFC7D2FE),
+    outgoingBubbleBg = Color(0xFFE8ECFF),   // Crisp soft indigo-blue for sent messages in light theme
+    outgoingBubbleBorder = Color(0xFFBCC6F8),
     isDark = false
 )
 
@@ -109,6 +115,14 @@ val OtpBadgeText: Color
 val OtpBadgeBorder: Color
     @Composable
     get() = LocalLinearColors.current.otpBadgeBorder
+
+val OutgoingBubbleBg: Color
+    @Composable
+    get() = LocalLinearColors.current.outgoingBubbleBg
+
+val OutgoingBubbleBorder: Color
+    @Composable
+    get() = LocalLinearColors.current.outgoingBubbleBorder
 
 // Static brand & state accent colors
 val LinearAccent = Color(0xFF5E6AD2)

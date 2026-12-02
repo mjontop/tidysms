@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -134,11 +135,18 @@ import com.linearsms.ui.theme.ObsidianSurface
 import com.linearsms.ui.theme.OtpBadgeBg
 import com.linearsms.ui.theme.OtpBadgeBorder
 import com.linearsms.ui.theme.OtpBadgeText
+import com.linearsms.ui.theme.OutgoingBubbleBg
+import com.linearsms.ui.theme.OutgoingBubbleBorder
 import com.linearsms.ui.theme.PureBlack
 import com.linearsms.ui.theme.TextPrimary
 import com.linearsms.ui.theme.TextSecondary
 import com.linearsms.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -220,21 +228,43 @@ fun ConversationScreen(
     var silencePhraseText by remember { mutableStateOf("") }
     var defaultRuleNameForDialog by remember { mutableStateOf("") }
 
+    val listItems = remember(messages) { buildConversationListItems(messages) }
+    var hasPerformedInitialScroll by remember { mutableStateOf(false) }
+    var previousMessageCount by remember { mutableIntStateOf(0) }
+    var previousImeBottom by remember { mutableIntStateOf(0) }
 
-    // Initial scroll to bottom and auto-focus message input + open keyboard
-    LaunchedEffect(Unit) {
-        if (messages.isNotEmpty()) {
-            listState.scrollToItem(messages.size - 1)
+    // Initial jump to latest message once data loads, then gently open keyboard
+    LaunchedEffect(listItems.size) {
+        if (listItems.isNotEmpty() && !hasPerformedInitialScroll) {
+            listState.scrollToItem(listItems.lastIndex)
+            hasPerformedInitialScroll = true
+            previousMessageCount = messages.size
+            kotlinx.coroutines.delay(140)
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        } else if (messages.size > previousMessageCount && listItems.isNotEmpty()) {
+            previousMessageCount = messages.size
+            listState.animateScrollToItem(listItems.lastIndex)
+        } else {
+            previousMessageCount = messages.size
         }
-        kotlinx.coroutines.delay(200)
-        focusRequester.requestFocus()
-        keyboardController?.show()
     }
 
-    // Auto-scroll to bottom on new message or when keyboard opens/closes
-    LaunchedEffect(messages.size, imeBottom) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    // Smooth 1:1 scroll compensation while keyboard animates open so messages glide without snapping
+    LaunchedEffect(imeBottom) {
+        val delta = imeBottom - previousImeBottom
+        previousImeBottom = imeBottom
+        if (delta > 0 && listItems.isNotEmpty()) {
+            val layoutInfo = listState.layoutInfo
+            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val isNearBottom = lastVisibleIndex >= (listItems.lastIndex - 2)
+            if (isNearBottom) {
+                if (delta <= 160) {
+                    listState.scrollBy(delta.toFloat())
+                } else {
+                    listState.animateScrollToItem(listItems.lastIndex)
+                }
+            }
         }
     }
 
@@ -242,37 +272,45 @@ fun ConversationScreen(
         containerColor = PureBlack,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
+                val effectiveAddress = remember(address, messages) {
+                    if (address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
+                        address
+                    } else {
+                        messages.firstOrNull { it.address.isNotBlank() && !it.address.equals("unknown", ignoreCase = true) }?.address ?: address
+                    }
+                }
+                val contactDetails = remember(effectiveAddress) {
+                    com.linearsms.data.telephony.ContactHelper.getContactDetails(context, effectiveAddress)
+                }
+                val contactPhotoBitmap = remember(contactDetails.photoUri) {
+                    if (!contactDetails.photoUri.isNullOrBlank()) {
+                        try {
+                            val uri = Uri.parse(contactDetails.photoUri)
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+                }
+                val contactName = (messages.firstOrNull()?.contactName
+                    ?: contactDetails.name
+                    ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, effectiveAddress))
+                    ?.takeIf { it.isNotBlank() && !it.equals(effectiveAddress, ignoreCase = true) }
+                val isSavedContact = !contactName.isNullOrBlank() && !contactDetails.lookupUri.isNullOrBlank()
+                val openSavedContact: () -> Unit = {
+                    runCatching {
+                        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(contactDetails.lookupUri))
+                        context.startActivity(viewIntent)
+                    }.onFailure {
+                        Toast.makeText(context, "Unable to open Contacts app", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
                 Column {
                     TopAppBar(
                         title = {
-                            val effectiveAddress = remember(address, messages) {
-                                if (address.isNotBlank() && !address.equals("unknown", ignoreCase = true)) {
-                                    address
-                                } else {
-                                    messages.firstOrNull { it.address.isNotBlank() && !it.address.equals("unknown", ignoreCase = true) }?.address ?: address
-                                }
-                            }
-                            val contactDetails = remember(effectiveAddress) {
-                                com.linearsms.data.telephony.ContactHelper.getContactDetails(context, effectiveAddress)
-                            }
-                            val contactPhotoBitmap = remember(contactDetails.photoUri) {
-                                if (!contactDetails.photoUri.isNullOrBlank()) {
-                                    try {
-                                        val uri = Uri.parse(contactDetails.photoUri)
-                                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                                        }
-                                    } catch (_: Exception) {
-                                        null
-                                    }
-                                } else null
-                            }
-                            val contactName = (messages.firstOrNull()?.contactName
-                                ?: contactDetails.name
-                                ?: com.linearsms.data.telephony.ContactHelper.getContactName(context, effectiveAddress))
-                                ?.takeIf { it.isNotBlank() && !it.equals(effectiveAddress, ignoreCase = true) }
-                            val isSavedContact = !contactName.isNullOrBlank() && !contactDetails.lookupUri.isNullOrBlank()
-
                             Box {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -414,12 +452,7 @@ fun ConversationScreen(
                                             },
                                             onClick = {
                                                 showContactHeaderMenu = false
-                                                runCatching {
-                                                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(contactDetails.lookupUri))
-                                                    context.startActivity(viewIntent)
-                                                }.onFailure {
-                                                    Toast.makeText(context, "Unable to open Contacts app", Toast.LENGTH_SHORT).show()
-                                                }
+                                                openSavedContact()
                                             }
                                         )
                                     }
@@ -514,6 +547,24 @@ fun ConversationScreen(
                                             onBackClick()
                                         }
                                     )
+
+                                    if (isSavedContact) {
+                                        DropdownMenuItem(
+                                            text = { Text("View contact", color = TextPrimary, fontSize = 14.sp) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = LinearAccent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                openSavedContact()
+                                            }
+                                        )
+                                    }
 
                                     DropdownMenuItem(
                                         text = { Text("Delete conversation", color = DangerRed, fontSize = 14.sp) },
@@ -701,38 +752,50 @@ fun ConversationScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     itemsIndexed(
-                        items = messages,
-                        key = { index, message -> "${message.id}_$index" }
-                    ) { _, message ->
-                        MessageBubble(
-                            message = message,
-                            resetKey = selectionResetKey,
-                            onMessageClick = {
-                                if (isToolbarVisible) {
-                                    dismissActionMenu()
-                                }
-                            },
-                            onMessageLongClick = { msg ->
-                                activeMessageForToolbar = msg
-                            },
-                            onRetryMessage = { msg ->
-                                viewModel.retryMessage(msg)
-                            },
-                            onUrlClick = { url ->
-                                activeUrlPrompt = url
-                            },
-                            onNumberClick = { number ->
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Number", number))
-                                Toast.makeText(context, "$number copied to clipboard", Toast.LENGTH_SHORT).show()
-                            },
-                            onEmailClick = { email ->
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Email", email))
-                                Toast.makeText(context, "$email copied to clipboard", Toast.LENGTH_SHORT).show()
+                        items = listItems,
+                        key = { index, item ->
+                            when (item) {
+                                is ConversationListItem.DateHeader -> item.key
+                                is ConversationListItem.Message -> "${item.entity.id}_$index"
                             }
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    ) { _, item ->
+                        when (item) {
+                            is ConversationListItem.DateHeader -> {
+                                ConversationDateSeparator(label = item.label)
+                            }
+                            is ConversationListItem.Message -> {
+                                MessageBubble(
+                                    message = item.entity,
+                                    resetKey = selectionResetKey,
+                                    onMessageClick = {
+                                        if (isToolbarVisible) {
+                                            dismissActionMenu()
+                                        }
+                                    },
+                                    onMessageLongClick = { msg ->
+                                        activeMessageForToolbar = msg
+                                    },
+                                    onRetryMessage = { msg ->
+                                        viewModel.retryMessage(msg)
+                                    },
+                                    onUrlClick = { url ->
+                                        activeUrlPrompt = url
+                                    },
+                                    onNumberClick = { number ->
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Number", number))
+                                        Toast.makeText(context, "$number copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onEmailClick = { email ->
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Email", email))
+                                        Toast.makeText(context, "$email copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -970,8 +1033,8 @@ private fun MessageBubble(
             modifier = Modifier
                 .widthIn(max = 290.dp)
                 .clip(bubbleShape)
-                .background(if (isSent) ObsidianCard else ObsidianSurface)
-                .border(1.dp, ObsidianBorder, bubbleShape)
+                .background(if (isSent) OutgoingBubbleBg else ObsidianSurface)
+                .border(1.dp, if (isSent) OutgoingBubbleBorder else ObsidianBorder, bubbleShape)
                 .combinedClickable(
                     onClick = onMessageClick,
                     onLongClick = {
@@ -1233,6 +1296,83 @@ private fun VerticalMenuItem(
             fontSize = 12.5.sp,
             fontWeight = if (isAccent) FontWeight.SemiBold else FontWeight.Normal
         )
+    }
+}
+
+private sealed interface ConversationListItem {
+    data class DateHeader(val key: String, val label: String) : ConversationListItem
+    data class Message(val entity: SmsMessageEntity) : ConversationListItem
+}
+
+private fun buildConversationListItems(messages: List<SmsMessageEntity>): List<ConversationListItem> {
+    if (messages.isEmpty()) return emptyList()
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val result = ArrayList<ConversationListItem>(messages.size + 8)
+    var lastDate: LocalDate? = null
+
+    for (msg in messages) {
+        val msgDate = Instant.ofEpochMilli(msg.date).atZone(zone).toLocalDate()
+        if (msgDate != lastDate) {
+            lastDate = msgDate
+            result.add(
+                ConversationListItem.DateHeader(
+                    key = "date_header_$msgDate",
+                    label = formatConversationDateHeader(msgDate, today)
+                )
+            )
+        }
+        result.add(ConversationListItem.Message(msg))
+    }
+    return result
+}
+
+private fun formatConversationDateHeader(date: LocalDate, today: LocalDate): String {
+    val daysBetween = ChronoUnit.DAYS.between(date, today)
+    return when {
+        daysBetween == 0L -> "Today"
+        daysBetween == 1L -> "Yesterday"
+        daysBetween in 2L..6L -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+        else -> {
+            val dayOrdinal = dayWithOrdinal(date.dayOfMonth)
+            val monthName = date.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+            "$dayOrdinal $monthName ${date.year}"
+        }
+    }
+}
+
+private fun dayWithOrdinal(day: Int): String {
+    if (day in 11..13) return "${day}th"
+    return when (day % 10) {
+        1 -> "${day}st"
+        2 -> "${day}nd"
+        3 -> "${day}rd"
+        else -> "${day}th"
+    }
+}
+
+@Composable
+private fun ConversationDateSeparator(label: String) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(ObsidianCard)
+                .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = label,
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }
 

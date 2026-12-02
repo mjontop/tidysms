@@ -15,3 +15,5 @@ keystore.properties
 *.keystore
 *.p12
 release-artifacts/
+secrect.env.md
+*.env.md
