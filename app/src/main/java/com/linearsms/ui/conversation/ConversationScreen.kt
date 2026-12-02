@@ -93,7 +93,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -229,13 +231,31 @@ fun ConversationScreen(
     var defaultRuleNameForDialog by remember { mutableStateOf("") }
 
     val listItems = remember(messages) { buildConversationListItems(messages) }
+    val currentListItems by rememberUpdatedState(listItems)
+    val currentImeBottom by rememberUpdatedState(imeBottom)
     var hasPerformedInitialScroll by remember { mutableStateOf(false) }
     var previousMessageCount by remember { mutableIntStateOf(0) }
-    var previousImeBottom by remember { mutableIntStateOf(0) }
+    var isPinnedToBottom by remember { mutableStateOf(true) }
 
-    // Initial jump to latest message once data loads, then gently open keyboard
+    // Track whether the user manually scrolled away from the bottom
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.canScrollForward,
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            )
+        }.collect { (scrolling, canScrollForward, lastVisible) ->
+            if (scrolling && currentListItems.isNotEmpty()) {
+                isPinnedToBottom = !canScrollForward || lastVisible >= (currentListItems.lastIndex - 1)
+            }
+        }
+    }
+
+    // Initial jump to latest message once data loads, then open keyboard; animate on new messages
     LaunchedEffect(listItems.size) {
         if (listItems.isNotEmpty() && !hasPerformedInitialScroll) {
+            isPinnedToBottom = true
             listState.scrollToItem(listItems.lastIndex)
             hasPerformedInitialScroll = true
             previousMessageCount = messages.size
@@ -244,26 +264,36 @@ fun ConversationScreen(
             keyboardController?.show()
         } else if (messages.size > previousMessageCount && listItems.isNotEmpty()) {
             previousMessageCount = messages.size
+            isPinnedToBottom = true
             listState.animateScrollToItem(listItems.lastIndex)
         } else {
             previousMessageCount = messages.size
         }
     }
 
-    // Smooth 1:1 scroll compensation while keyboard animates open so messages glide without snapping
-    LaunchedEffect(imeBottom) {
-        val delta = imeBottom - previousImeBottom
-        previousImeBottom = imeBottom
-        if (delta > 0 && listItems.isNotEmpty()) {
-            val layoutInfo = listState.layoutInfo
-            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val isNearBottom = lastVisibleIndex >= (listItems.lastIndex - 2)
-            if (isNearBottom) {
-                if (delta <= 160) {
-                    listState.scrollBy(delta.toFloat())
-                } else {
-                    listState.animateScrollToItem(listItems.lastIndex)
+    // Compensate scroll 1:1 AFTER LazyColumn viewport actually shrinks as keyboard opens
+    LaunchedEffect(listState) {
+        var prevHeight = 0
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .collect { currentHeight ->
+                val items = currentListItems
+                if (prevHeight > 0 && currentHeight in 1 until prevHeight && items.isNotEmpty() && isPinnedToBottom) {
+                    val shrinkDelta = (prevHeight - currentHeight).toFloat()
+                    val consumed = listState.scrollBy(shrinkDelta)
+                    if (consumed < shrinkDelta * 0.5f && listState.canScrollForward) {
+                        listState.scrollToItem(items.lastIndex)
+                    }
                 }
+                prevHeight = currentHeight
+            }
+    }
+
+    // Final smooth settle once IME animation finishes opening
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0 && isPinnedToBottom && currentListItems.isNotEmpty()) {
+            kotlinx.coroutines.delay(60)
+            if (currentImeBottom > 0 && isPinnedToBottom && listState.canScrollForward && currentListItems.isNotEmpty()) {
+                listState.animateScrollToItem(currentListItems.lastIndex)
             }
         }
     }
@@ -631,6 +661,11 @@ fun ConversationScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .focusRequester(focusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused && currentListItems.isNotEmpty()) {
+                                            isPinnedToBottom = true
+                                        }
+                                    }
                                     .padding(vertical = 10.dp),
                                 decorationBox = { innerTextField ->
                                     if (inputText.isEmpty()) {
